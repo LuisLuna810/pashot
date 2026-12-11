@@ -4,6 +4,7 @@ mod capture;
 mod config;
 mod db;
 mod geometry;
+mod history_model;
 mod overlay;
 mod paths;
 mod save;
