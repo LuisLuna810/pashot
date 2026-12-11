@@ -1,4 +1,5 @@
 mod annotate;
+mod app;
 mod capture;
 mod db;
 mod geometry;
@@ -31,6 +32,7 @@ pub enum Cmd {
 }
 
 fn main() {
+    tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
     let cmd = Cli::parse().cmd.unwrap_or(Cmd::Daemon);
     if let Cmd::Setup { hotkey } = &cmd {
         if let Err(e) = setup::run(hotkey) {
@@ -39,5 +41,5 @@ fn main() {
         }
         return;
     }
-    println!("{cmd:?}");
+    app::run(cmd);
 }

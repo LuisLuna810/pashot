@@ -190,14 +190,14 @@ pub fn bounds(a: &Annotation) -> Option<Rect> {
     }
 }
 
-/// Devuelve la imagen base con las anotaciones aplicadas (sin marcas de selección).
-pub fn flatten(base: &image::RgbaImage, doc: &Document) -> anyhow::Result<image::RgbaImage> {
-    let (w, h) = base.dimensions();
+/// Crea una superficie Cairo ARGB32 (premultiplicada) con el contenido de la imagen.
+pub fn surface_from_rgba(img: &image::RgbaImage) -> anyhow::Result<cairo::ImageSurface> {
+    let (w, h) = img.dimensions();
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, w as i32, h as i32)?;
     let stride = surface.stride() as usize;
     {
         let mut data = surface.data()?;
-        for (x, y, p) in base.enumerate_pixels() {
+        for (x, y, p) in img.enumerate_pixels() {
             let a = p[3] as u32;
             let pm = |c: u8| ((c as u32 * a + 127) / 255) as u8;
             let i = y as usize * stride + x as usize * 4;
@@ -208,11 +208,20 @@ pub fn flatten(base: &image::RgbaImage, doc: &Document) -> anyhow::Result<image:
             data[i + 3] = p[3];
         }
     }
+    surface.mark_dirty();
+    Ok(surface)
+}
+
+/// Devuelve la imagen base con las anotaciones aplicadas (sin marcas de selección).
+pub fn flatten(base: &image::RgbaImage, doc: &Document) -> anyhow::Result<image::RgbaImage> {
+    let (w, h) = base.dimensions();
+    let mut surface = surface_from_rgba(base)?;
     {
         let cr = cairo::Context::new(&surface)?;
         paint_items(&cr, base, &doc.items, None);
     }
     surface.flush();
+    let stride = surface.stride() as usize;
     let data = surface.data()?;
     let mut out = image::RgbaImage::new(w, h);
     for (x, y, p) in out.enumerate_pixels_mut() {

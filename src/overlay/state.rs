@@ -70,6 +70,11 @@ impl OverlayState {
         }
     }
 
+    /// Verdadero mientras se arrastra para crear la selección (la barra se oculta).
+    pub fn is_selecting(&self) -> bool {
+        matches!(self.phase, Phase::Selecting { .. })
+    }
+
     fn local_bounds(&self, mon: usize) -> Rect {
         let m = self.monitors[mon];
         Rect { x: 0.0, y: 0.0, w: m.w, h: m.h }
@@ -238,6 +243,17 @@ mod tests {
         s.pointer_press(mon, a);
         s.pointer_motion(mon, b);
         s.pointer_release(mon, b);
+    }
+
+    #[test]
+    fn is_selecting_only_while_dragging_selection() {
+        let mut s = two_mons();
+        assert!(!s.is_selecting());
+        s.pointer_press(0, (10., 10.));
+        s.pointer_motion(0, (90., 90.));
+        assert!(s.is_selecting());
+        s.pointer_release(0, (90., 90.));
+        assert!(!s.is_selecting());
     }
 
     #[test]

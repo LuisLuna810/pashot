@@ -105,6 +105,7 @@ impl Document {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // usado por el editor del historial (fase 2)
     pub fn translate(&mut self, idx: usize, dx: f64, dy: f64) {
         if idx < self.items.len() {
             self.snapshot();
@@ -163,6 +164,7 @@ impl Document {
             .expect("las anotaciones siempre se pueden serializar")
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // usado por el editor del historial (fase 2)
     pub fn from_json(s: &str) -> anyhow::Result<Document> {
         let file: DocumentFile = serde_json::from_str(s)?;
         anyhow::ensure!(file.version <= FORMAT_VERSION, "formato de anotaciones v{} no soportado", file.version);

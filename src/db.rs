@@ -14,6 +14,7 @@ pub struct NewCapture {
     pub annotations: String,
 }
 
+#[allow(dead_code)] // leído por el historial (fase 2)
 #[derive(Debug)]
 pub struct CaptureRow {
     pub id: i64,
@@ -64,6 +65,7 @@ impl Db {
         Self::migrate(rusqlite::Connection::open(path)?)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn open_in_memory() -> anyhow::Result<Db> {
         Self::migrate(rusqlite::Connection::open_in_memory()?)
     }
@@ -103,6 +105,7 @@ impl Db {
         Ok(())
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // usado por el historial (fase 2)
     pub fn get(&self, id: i64) -> anyhow::Result<CaptureRow> {
         Ok(self.0.query_row(
             "SELECT id, path, thumb_path, created_at, width, height, monitor, app_id, window_title, note,

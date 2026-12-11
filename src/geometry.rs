@@ -102,6 +102,16 @@ pub fn monitor_pixel_rect(logical: Rect, layout: Rect, image_w: u32, image_h: u3
     (x, y, w, h)
 }
 
+/// Selección lógica (local al monitor) → rectángulo de píxeles de la imagen del monitor.
+/// Siempre devuelve al menos 1×1 y dentro de la imagen.
+pub fn selection_pixel_rect(sel: Rect, k: f64, img_w: u32, img_h: u32) -> (u32, u32, u32, u32) {
+    let x = ((sel.x * k).round().max(0.0) as u32).min(img_w.saturating_sub(1));
+    let y = ((sel.y * k).round().max(0.0) as u32).min(img_h.saturating_sub(1));
+    let w = ((sel.w * k).round() as u32).clamp(1, img_w - x);
+    let h = ((sel.h * k).round() as u32).clamp(1, img_h - y);
+    (x, y, w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +167,17 @@ mod tests {
         let dp1 = Rect { x: 1920., y: 0., w: 1920., h: 1080. };
         assert_eq!(monitor_pixel_rect(dp1, layout, 3840, 1080), (1920, 0, 1920, 1080));
         assert_eq!(monitor_pixel_rect(dp1, layout, 7680, 2160), (3840, 0, 3840, 2160));
+    }
+
+    #[test]
+    fn selection_pixels_scaled_and_clamped() {
+        let sel = Rect { x: 10.4, y: 20., w: 100., h: 50. };
+        assert_eq!(selection_pixel_rect(sel, 1.0, 1920, 1080), (10, 20, 100, 50));
+        assert_eq!(selection_pixel_rect(sel, 2.0, 3840, 2160), (21, 40, 200, 100));
+        let edge = Rect { x: 1900., y: 1070., w: 20., h: 10. };
+        assert_eq!(selection_pixel_rect(edge, 1.0, 1920, 1080), (1900, 1070, 20, 10));
+        let tiny = Rect { x: 5., y: 5., w: 0.2, h: 0.2 };
+        assert_eq!(selection_pixel_rect(tiny, 1.0, 1920, 1080), (5, 5, 1, 1));
     }
 
     #[test]
