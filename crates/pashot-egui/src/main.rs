@@ -4,6 +4,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod platform;
 mod render;
 
 pub use pashot_core::{APP_ID, APP_NAME, BIN_NAME};
