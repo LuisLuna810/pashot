@@ -1,3 +1,4 @@
+mod annotate;
 mod capture;
 mod geometry;
 mod paths;
