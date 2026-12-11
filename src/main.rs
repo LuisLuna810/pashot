@@ -1,5 +1,6 @@
 mod annotate;
 mod capture;
+mod db;
 mod geometry;
 mod overlay;
 mod paths;
