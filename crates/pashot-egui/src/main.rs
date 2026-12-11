@@ -41,6 +41,12 @@ fn init_logging() {
         None => builder.init(),
     }
     tracing::info!("pashot {} ({})", env!("CARGO_PKG_VERSION"), std::env::consts::OS);
+    // Sin consola en Windows: los fallos internos se escriben en el registro.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        tracing::error!("fallo interno: {info}\n{}", std::backtrace::Backtrace::force_capture());
+        default_hook(info);
+    }));
 }
 
 fn main() -> eframe::Result {

@@ -1,8 +1,8 @@
 name: CI
 
+# Solo manual (Actions → Run workflow): las compilaciones se hacen en local.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   core:

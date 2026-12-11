@@ -1,8 +1,8 @@
 name: Release
 
+# Solo manual (Actions → Run workflow): las compilaciones se hacen en local.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
