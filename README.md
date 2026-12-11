@@ -8,6 +8,14 @@ reeditables.
 Nace para resolver dos problemas de Flameshot en GNOME/Wayland: que solo deja seleccionar en un
 monitor, y que con selecciones muy grandes la barra de herramientas queda fuera de la pantalla.
 
+![Historial](docs/screenshots/historial.png)
+
+| Editor | Ajustes |
+|---|---|
+| ![Editor](docs/screenshots/editor.png) | ![Ajustes](docs/screenshots/ajustes.png) |
+
+*Capturas con datos de ejemplo.*
+
 ## Características
 
 - Congela **todos los monitores** a la vez; seleccionas en el que quieras.
@@ -25,47 +33,36 @@ monitor, y que con selecciones muy grandes la barra de herramientas queda fuera 
 
 ## Requisitos
 
-- GNOME (probado en GNOME 50) en sesión **Wayland**, con `xdg-desktop-portal` y
-  `xdg-desktop-portal-gnome` (vienen con GNOME).
-- Para compilar: Rust estable (`rustup`), GTK ≥ 4.14 y libadwaita ≥ 1.7 con sus cabeceras
-  (Debian 13, Ubuntu 25.04, Fedora 42 o posteriores).
+- GNOME en sesión **Wayland** (probado en GNOME 50).
+- Una distribución con **libadwaita ≥ 1.7**: Debian 13, Ubuntu 25.04, Fedora 42, Arch o posteriores.
 
 ## Instalación
 
 ```sh
-# 1. Dependencias de compilación
-sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev   # Debian, Ubuntu, Kali…
-#    Fedora: sudo dnf install gtk4-devel libadwaita-devel
-#    Arch:   sudo pacman -S gtk4 libadwaita
-
-# 2. Rust, si no lo tienes
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# 3. Instalar
 git clone https://github.com/LuisLuna810/pashot.git
 cd pashot
 ./install.sh
 ```
 
-Y listo: **`Shift+Super+S`** para capturar y **`Shift+Super+H`** para abrir la interfaz. No hace
-falta configurar nada más.
+Y listo: **`Shift+Super+S`** para capturar y **`Shift+Super+H`** para abrir la interfaz.
 
-`install.sh` compila e instala el binario en `~/.cargo/bin/pashot`, configura lanzador,
-arranque automático, atajo y permiso de captura, y arranca el servicio. Para usar otro atajo:
+El instalador lo hace todo:
+
+1. Si faltan las dependencias de compilación (GTK 4 y libadwaita), las instala con el gestor de
+   paquetes de tu distribución (apt, dnf, pacman o zypper). Te pregunta antes de usar `sudo`.
+2. Si no tienes Rust, lo instala en tu usuario con [rustup](https://rustup.rs) (te pregunta antes).
+3. Compila e instala pashot en `~/.cargo/bin/pashot`.
+4. Configura lanzador, arranque automático, atajos de teclado y permiso de captura.
+5. Arranca pashot.
+
+Para elegir otros atajos desde el principio:
 
 ```sh
 PASHOT_HOTKEY='<Control><Shift>s' PASHOT_HISTORY_HOTKEY='<Control><Shift>h' ./install.sh
 ```
 
-(También se pueden cambiar después desde los Ajustes de la interfaz.)
-
-### Instalación manual
-
-```sh
-cargo install --path .
-pashot setup --hotkey '<Shift><Super>s' --history-hotkey '<Shift><Super>h'
-pashot &
-```
+(También se pueden cambiar después desde los Ajustes de la interfaz.) Con `PASHOT_YES=1` no
+pregunta nada. Para **actualizar**, `git pull` y vuelve a ejecutar `./install.sh`.
 
 ### Qué se configura
 
@@ -82,7 +79,7 @@ plano como pashot, así que GNOME denegaría todas las capturas. Para evitarlo, 
 propio permiso al instalarse (y lo comprueba cada vez que arranca, por si se hubiera borrado).
 Solo afecta a pashot; puedes retirarlo cuando quieras (ver *Solución de problemas*).
 
-`pashot setup` se puede repetir las veces que quieras: actualiza lo existente sin duplicar nada.
+Ejecutar el instalador de nuevo es seguro: actualiza lo existente sin duplicar nada.
 
 ## Uso
 
@@ -256,8 +253,10 @@ gráfico de AMD y son inofensivos.
 
 ### La compilación falla con «gtk4 was not found» o «libadwaita-1 not found»
 
-Faltan las cabeceras: `sudo apt install pkg-config libgtk-4-dev libadwaita-1-dev` (ver Instalación).
-`install.sh` lo comprueba antes de compilar y dice qué falta.
+Faltan las cabeceras de GTK 4 / libadwaita. `install.sh` las instala solo; si tu gestor de
+paquetes no es apt, dnf, pacman ni zypper, instala a mano los paquetes de desarrollo de GTK 4 y
+libadwaita y vuelve a ejecutarlo. Si dice que tu libadwaita es anterior a 1.7, tu distribución es
+demasiado antigua para pashot.
 
 ### ¿X11, KDE u otros escritorios?
 
