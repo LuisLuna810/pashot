@@ -80,8 +80,8 @@ mod tests {
     #[test]
     fn decodes_file_uri_with_escapes() {
         assert_eq!(
-            file_uri_to_path("file:///home/luis/Im%C3%A1genes/Screenshot%20from%202026.png"),
-            Some(PathBuf::from("/home/luis/Imágenes/Screenshot from 2026.png"))
+            file_uri_to_path("file:///home/usuario/Im%C3%A1genes/Screenshot%20from%202026.png"),
+            Some(PathBuf::from("/home/usuario/Imágenes/Screenshot from 2026.png"))
         );
     }
 
