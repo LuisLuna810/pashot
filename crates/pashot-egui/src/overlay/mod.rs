@@ -87,10 +87,11 @@ impl Session {
                 .with_position(pos)
                 .with_inner_size(Vec2::new(logical.w as f32, logical.h as f32))
                 .with_always_on_top()
-                .with_taskbar(false)
-                // En macOS la pantalla completa nativa crea un "Space" con animación: allí basta
-                // con una ventana sin bordes del tamaño del monitor.
-                .with_fullscreen(!cfg!(target_os = "macos"));
+                .with_taskbar(false);
+            // Sin pantalla completa: en Windows, crear la ventana ya a pantalla completa hace que
+            // OpenGL falle al prepararla ("controlador no válido") durante la transición, y en
+            // macOS crearía un "Space" con animación. Una ventana sin bordes del tamaño del
+            // monitor y siempre encima se ve igual.
             let id = ViewportId::from_hash_of(("pashot-overlay", i));
             ctx.show_viewport_immediate(id, builder, |ui, class| {
                 if self.frames <= 3 {
