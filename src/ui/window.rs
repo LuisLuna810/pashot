@@ -160,7 +160,7 @@ impl MainWindow {
     fn install_actions(self: &Rc<Self>) {
         let settings = gtk4::gio::SimpleAction::new("settings", None);
         let w = Rc::downgrade(self);
-        settings.connect_activate(move |_, _| with(&w, |w| w.toast("Los ajustes llegan en la siguiente tarea")));
+        settings.connect_activate(move |_, _| with(&w, |w| super::settings::show(&w.window, w.services.clone())));
         self.window.add_action(&settings);
         if let Some(app) = self.window.application() {
             app.set_accels_for_action("win.settings", &["<Control>comma"]);
