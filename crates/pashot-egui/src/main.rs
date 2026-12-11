@@ -52,11 +52,18 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     let options = eframe::NativeOptions {
+        // Ventana raíz invisible: eframe la muestra tras el primer fotograma aunque se pida oculta
+        // (evita un destello blanco), así que además es diminuta, sin bordes y fuera de la pantalla,
+        // y la app la vuelve a ocultar en cuanto aparece.
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(APP_NAME)
             .with_app_id(APP_ID)
             .with_visible(false)
-            .with_taskbar(false),
+            .with_taskbar(false)
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_inner_size([1.0, 1.0])
+            .with_position([-32000.0, -32000.0]),
         ..Default::default()
     };
     eframe::run_native(APP_NAME, options, Box::new(move |cc| Ok(Box::new(app::PashotApp::new(cc, command)))))

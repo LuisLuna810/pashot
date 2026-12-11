@@ -33,6 +33,8 @@ pub struct PashotApp {
     inbox: Inbox,
     desktop: Option<Desktop>,
     autostart: bool,
+    /// Fotogramas en los que aún hay que (re)ocultar la ventana raíz tras mostrarla eframe.
+    hide_root_frames: u8,
     session: Option<Session>,
     /// El portapapeles se mantiene vivo mientras la app corre (en algunos sistemas el contenido
     /// desaparece si su dueño se destruye).
@@ -53,6 +55,7 @@ impl PashotApp {
             inbox,
             desktop: None,
             autostart: pashot_core::config::Config::load().autostart,
+            hide_root_frames: 10,
             session: None,
             clipboard: None,
         }
@@ -198,6 +201,17 @@ fn save_as(final_png: &std::path::Path) {
 
 impl eframe::App for PashotApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // eframe hace visible la ventana raíz tras el primer fotograma: se oculta de nuevo durante
+        // unos fotogramas (no todos los sistemas informan de si está visible, p. ej. Wayland).
+        if self.hide_root_frames > 0 {
+            self.hide_root_frames -= 1;
+            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Visible(false));
+            if self.hide_root_frames == 0 {
+                tracing::debug!("ventana raíz ocultada");
+            } else {
+                ctx.request_repaint();
+            }
+        }
         if self.desktop.is_none() {
             self.start_desktop();
         }
