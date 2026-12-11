@@ -8,6 +8,13 @@ reeditables.
 Nace para resolver dos problemas de Flameshot en GNOME/Wayland: que solo deja seleccionar en un
 monitor, y que con selecciones muy grandes la barra de herramientas queda fuera de la pantalla.
 
+![Captura con anotaciones](docs/screenshots/captura.png)
+
+*Al pulsar el atajo, todos los monitores se congelan: seleccionas una zona, anotas con la barra de
+herramientas (que nunca se sale de la pantalla) y pulsas Enter.*
+
+![Dos monitores](docs/screenshots/captura-dos-monitores.png)
+
 ![Historial](docs/screenshots/historial.png)
 
 | Editor | Ajustes |
