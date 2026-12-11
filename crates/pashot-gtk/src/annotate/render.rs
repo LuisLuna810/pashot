@@ -192,6 +192,15 @@ pub fn bounds(a: &Annotation) -> Option<Rect> {
     }
 }
 
+/// Aplanador de anotaciones con Cairo (el que usa la app de Linux al guardar).
+pub struct CairoFlattener;
+
+impl pashot_core::Flattener for CairoFlattener {
+    fn flatten(&self, base: &image::RgbaImage, doc: &Document) -> anyhow::Result<image::RgbaImage> {
+        flatten(base, doc)
+    }
+}
+
 /// Crea una superficie Cairo ARGB32 (premultiplicada) con el contenido de la imagen.
 pub fn surface_from_rgba(img: &image::RgbaImage) -> anyhow::Result<cairo::ImageSurface> {
     let (w, h) = img.dimensions();

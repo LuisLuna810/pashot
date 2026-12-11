@@ -295,7 +295,7 @@ impl EditorView {
             let mut session = self.session.borrow_mut();
             let Some(s) = session.as_mut() else { return false };
             self.tools.borrow_mut().finish_text(&mut s.doc);
-            s.save(&self.services.db, &self.services.thumbs, chrono::Local::now())
+            s.save(&self.services.db, &self.services.thumbs, chrono::Local::now(), &render::CairoFlattener)
         };
         match result {
             Ok(()) => {
@@ -318,7 +318,7 @@ impl EditorView {
             let mut session = self.session.borrow_mut();
             let Some(s) = session.as_mut() else { return };
             self.tools.borrow_mut().finish_text(&mut s.doc);
-            s.current_image()
+            s.current_image(&render::CairoFlattener)
         };
         match image {
             Ok(img) => {

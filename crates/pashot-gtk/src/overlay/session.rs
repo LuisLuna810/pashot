@@ -406,7 +406,7 @@ impl Session {
 
     fn save(&self, mon: usize, original: &image::RgbaImage, doc: &crate::annotate::model::Document) -> anyhow::Result<crate::save::SavedCapture> {
         let s = &self.services;
-        let saved = crate::save::save_capture(&s.db, &s.root, &s.thumbs, original, doc, &self.shots[mon].connector, chrono::Local::now())?;
+        let saved = crate::save::save_capture(&s.db, &s.root, &s.thumbs, original, doc, &self.shots[mon].connector, chrono::Local::now(), &crate::annotate::render::CairoFlattener)?;
         tracing::info!("captura {} guardada en {}", saved.id, saved.final_png.display());
         self.after_saved(saved.id);
         Ok(saved)

@@ -1,27 +1,15 @@
 mod annotate;
 mod app;
 mod capture;
-mod config;
-mod db;
-mod demo;
-mod editor_model;
-mod geometry;
-mod history_model;
 mod overlay;
-mod paths;
-mod save;
 mod setup;
 mod shortcuts;
 mod ui;
 
 use clap::{Parser, Subcommand};
 
-/// Identificador de la app (D-Bus, portal, `.desktop`).
-pub const APP_ID: &str = "io.github.LuisLuna810.pashot";
-/// Nombre visible.
-pub const APP_NAME: &str = "Pashot";
-/// Nombre del ejecutable y de las carpetas de datos.
-pub const BIN_NAME: &str = "pashot";
+// Lógica común (sin interfaz) reexportada con sus nombres de siempre.
+pub use pashot_core::{APP_ID, APP_NAME, BIN_NAME, config, db, demo, editor_model, geometry, history_model, paths, save};
 
 #[derive(Parser)]
 #[command(name = "pashot", version, about = "Capturas de pantalla multi-monitor con historial")]
