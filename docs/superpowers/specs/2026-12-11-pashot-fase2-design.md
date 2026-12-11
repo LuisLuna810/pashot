@@ -94,7 +94,8 @@ Ayer
 ┌────┐ ┌────┐
 ```
 
-- Cuadrícula **virtualizada** (`gtk::GridView` sobre un `gio::ListStore` de objetos captura),
+- Lista **virtualizada por días** (`gtk::ListView` cuyas filas son días; cada fila = cabecera +
+  `adw::WrapBox` con las miniaturas de ese día, porque `GridView` no admite cabeceras de sección),
   ordenada de más reciente a más antigua, **agrupada por día** con cabeceras "Hoy", "Ayer" y luego
   fecha ("martes 9 de diciembre").
 - Cada celda: miniatura (de `thumb_path`, cargada al mostrarse) y debajo hora + tamaño
@@ -134,8 +135,12 @@ Ayer
 │                 imagen ajustada al área, centrada                │
 └──────────────────────────────────────────────────────────────────┘
 11/12/2026 10:32 · DP-1 · 1280 × 720 · editada 11/12 11:05
+[▢][▢][▣][▢][▢][▢][▢] …   ← bandeja de recientes
 ```
 
+- **Bandeja de recientes** (inspirada en Snagit, que el usuario citó como referencia; decisión de
+  Claude): tira horizontal de miniaturas bajo el lienzo con las ~30 capturas más recientes (la
+  abierta resaltada); clic = abrir esa captura (con el aviso de cambios sin guardar si procede).
 - Carga el **original** (`original_path`) y las anotaciones (`annotations`, JSON v1) como objetos
   editables; reutiliza `ToolState`, `Document` y `render::paint` de la fase 1 (mismas herramientas,
   teclas, estilos y selección/movimiento de anotaciones).
@@ -225,7 +230,8 @@ Sin cambios de esquema: la v1 ya tiene `annotations`, `edited_at`, `original_pat
 
 ## Restricciones
 
-- Las de la fase 1 (Rust estable, GTK ≥ 4.14, libadwaita ≥ 1.5, sin red, sin privilegios, GNOME
+- Las de la fase 1, salvo **libadwaita ≥ 1.7** (para `adw::WrapBox` y `adw::ToggleGroup`; la máquina
+  tiene 1.10, Debian 13 trae 1.7) (Rust estable, GTK ≥ 4.14, sin red, sin privilegios, GNOME
   Wayland). `adw::PreferencesDialog`/`adw::AlertDialog` requieren libadwaita 1.5 (disponible: 1.10).
 - Disco muy justo en la máquina de desarrollo: sin información de depuración en compilaciones de
   desarrollo, pruebas en `--release`.
@@ -241,7 +247,5 @@ Sin cambios de esquema: la v1 ya tiene `annotations`, `edited_at`, `original_pat
   `settings.rs`, `shortcut_dialog.rs`), y cómo compartir la barra de herramientas con la
   superposición (extraer los grupos herramientas/propiedades de `overlay/toolbar.rs` a un componente
   común).
-- Agrupación por día: cabeceras de sección de `GridView` si la versión lo permite; si no, otra
-  solución virtualizada equivalente.
 - Carga de miniaturas (síncrona al enlazar celda es aceptable con miniaturas de 320 px).
 - Detección de conflictos de atajos: qué esquemas/claves exactos consultar.
