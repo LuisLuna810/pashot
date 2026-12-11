@@ -4,6 +4,7 @@ mod db;
 mod geometry;
 mod overlay;
 mod paths;
+mod setup;
 
 use clap::{Parser, Subcommand};
 
@@ -30,5 +31,12 @@ pub enum Cmd {
 
 fn main() {
     let cmd = Cli::parse().cmd.unwrap_or(Cmd::Daemon);
+    if let Cmd::Setup { hotkey } = &cmd {
+        if let Err(e) = setup::run(hotkey) {
+            eprintln!("error: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     println!("{cmd:?}");
 }
