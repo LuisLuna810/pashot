@@ -351,6 +351,24 @@ impl Session {
         }
     }
 
+    /// Aplica una escena de demostración (selección, herramienta y anotaciones de ejemplo).
+    pub fn apply_demo_scene(&self, scene: &crate::demo::Scene) {
+        {
+            let mut st = self.state.borrow_mut();
+            if scene.monitor >= st.monitors.len() {
+                return;
+            }
+            st.active = Some(scene.monitor);
+            st.selection = Some(scene.selection);
+            st.doc.items = scene.items.clone();
+            if let Some(tool) = scene.tool.and_then(crate::annotate::tools::Tool::from_key) {
+                st.tools.tool = tool;
+            }
+        }
+        self.pointer_monitor.set(scene.monitor);
+        self.refresh();
+    }
+
     /// Recorta la selección, guarda en el historial y realiza la acción final.
     fn finish(self: &Rc<Self>, action: FinishAction) {
         let (mon, original, doc) = {

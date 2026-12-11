@@ -49,6 +49,8 @@ fn text_layout(cr: &cairo::Context, text: &str, font_size: f64) -> pango::Layout
 }
 
 fn paint_one(cr: &cairo::Context, base: &image::RgbaImage, a: &Annotation) {
+    // Trazo limpio: el texto deja un punto actual y un arco posterior se uniría a él con una línea.
+    cr.new_path();
     let st = &a.style;
     cr.set_line_width(st.width);
     cr.set_line_cap(cairo::LineCap::Round);
@@ -254,6 +256,18 @@ mod tests {
         assert_eq!(out.get_pixel(10, 30), &image::Rgba([0, 0, 255, 255]));
         assert_eq!(out.get_pixel(35, 35), &image::Rgba([255, 255, 255, 255]));
         assert_eq!(out.dimensions(), (100, 100));
+    }
+
+    #[test]
+    fn shapes_after_text_are_not_joined_by_a_stray_line() {
+        let mut d = Document::default();
+        d.push(Annotation { shape: Shape::Counter { at: (20., 20.), n: 1 }, style: Style::default() });
+        d.push(Annotation { shape: Shape::Ellipse { r: Rect { x: 140., y: 140., w: 40., h: 40. } }, style: Style::default() });
+        let out = flatten(&white(200, 200), &d).unwrap();
+        // Franja entre el contador y la elipse (por donde pasaría la línea fantasma): toda blanca.
+        for y in 60..120 {
+            assert_eq!(out.get_pixel(100, y), &image::Rgba([255, 255, 255, 255]), "píxel (100, {y})");
+        }
     }
 
     #[test]

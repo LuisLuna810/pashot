@@ -144,13 +144,20 @@ pub fn run(cmd: Cmd) -> glib::ExitCode {
 fn start_capture(app: &adw::Application, services: Rc<Services>, current: Current) {
     let started = Instant::now();
     current.borrow_mut().busy = true;
-    let rx = portal::grab_blocking_on(&services.rt);
+    let demo_background = crate::demo::background();
+    let rx = if demo_background.is_some() { async_channel::bounded(1).1 } else { portal::grab_blocking_on(&services.rt) };
     let app = app.clone();
     glib::spawn_future_local(async move {
         let result = async {
-            let path = rx.recv().await??;
-            tracing::info!("portal respondió en {} ms", started.elapsed().as_millis());
-            let full = slice::load_and_delete(&path)?;
+            let full = match demo_background {
+                // Modo de demostración: imagen fija en lugar de la pantalla real.
+                Some(path) => image::open(&path)?.to_rgba8(),
+                None => {
+                    let path = rx.recv().await??;
+                    tracing::info!("portal respondió en {} ms", started.elapsed().as_millis());
+                    slice::load_and_delete(&path)?
+                }
+            };
             let monitors = list_monitors();
             anyhow::ensure!(!monitors.is_empty(), "no se encontraron monitores");
             let geoms: Vec<(String, Rect)> = monitors.iter().map(|(c, r, _)| (c.clone(), *r)).collect();
@@ -161,6 +168,9 @@ fn start_capture(app: &adw::Application, services: Rc<Services>, current: Curren
                 // Se libera en la siguiente vuelta del bucle: aún estamos dentro de un método de la sesión.
                 glib::idle_add_local_once(move || *cur.borrow_mut() = CaptureState::default());
             })?;
+            if let Some(scene) = crate::demo::scene() {
+                session.apply_demo_scene(&scene?);
+            }
             current.borrow_mut().session = Some(session);
             anyhow::Ok(())
         }
