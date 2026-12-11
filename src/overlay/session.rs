@@ -139,12 +139,29 @@ impl Session {
                 None => glib::Propagation::Proceed,
             }
         });
+        // Método de entrada: compone tildes y teclas muertas (´ + a = á). Lo que confirma llega
+        // por `commit`; las teclas que no consume (Esc, Enter, Ctrl+…) siguen por `key-pressed`.
+        let im = gtk::IMMulticontext::new();
+        im.set_client_widget(Some(&area));
+        let w = Rc::downgrade(self);
+        im.connect_commit(move |_, text| {
+            with(&w, |s| {
+                for c in text.chars().filter(|c| !c.is_control()) {
+                    s.on_key(OverlayKey::Tool(Key::Char(c)));
+                }
+            })
+        });
+        keys.set_im_context(Some(&im));
         window.add_controller(keys);
+        window.connect_is_active_notify(move |win| {
+            if win.is_active() { im.focus_in() } else { im.focus_out() }
+        });
 
         let toolbar = self.build_toolbar();
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&area));
         overlay.add_overlay(&toolbar.root);
+        self.attach_toolbar_drag(&overlay, &toolbar.handle);
         toolbar.root.set_visible(false);
         window.set_child(Some(&overlay));
 
@@ -184,19 +201,39 @@ impl Session {
             move |action| with(&w2, |s| s.on_toolbar_action(action)),
             move |change| with(&w3, |s| s.on_style(change)),
         );
-        let drag = gtk::GestureDrag::new();
-        let w = Rc::downgrade(self);
-        drag.connect_drag_begin(move |_, _, _| with(&w, |s| s.toolbar_drag_origin.set(s.toolbar_offset.get())));
-        let w = Rc::downgrade(self);
-        drag.connect_drag_update(move |_, dx, dy| {
-            with(&w, |s| {
-                let (ox, oy) = s.toolbar_drag_origin.get();
-                s.toolbar_offset.set((ox + dx, oy + dy));
-                s.place_toolbars();
-            })
-        });
-        toolbar.handle.add_controller(drag);
         toolbar
+    }
+
+    /// Arrastre de la barra por su asa. El gesto va en el `Overlay` (que no se mueve) y no en el
+    /// asa: si estuviera en el asa, sus coordenadas cambiarían al moverla y la barra temblaría.
+    fn attach_toolbar_drag(self: &Rc<Self>, overlay: &gtk::Overlay, handle: &gtk::Image) {
+        let drag = gtk::GestureDrag::new();
+        drag.set_button(gdk::BUTTON_PRIMARY);
+        let active = Rc::new(Cell::new(false));
+        let (w, ov, h, act) = (Rc::downgrade(self), overlay.clone(), handle.clone(), active.clone());
+        drag.connect_drag_begin(move |g, x, y| {
+            let on_handle = h.is_visible()
+                && h.compute_bounds(&ov).is_some_and(|b| b.contains_point(&gtk4::graphene::Point::new(x as f32, y as f32)));
+            act.set(on_handle);
+            if !on_handle {
+                g.set_state(gtk::EventSequenceState::Denied);
+                return;
+            }
+            g.set_state(gtk::EventSequenceState::Claimed);
+            with(&w, |s| s.toolbar_drag_origin.set(s.toolbar_offset.get()));
+        });
+        let (w, act) = (Rc::downgrade(self), active.clone());
+        drag.connect_drag_update(move |_, dx, dy| {
+            if act.get() {
+                with(&w, |s| {
+                    let (ox, oy) = s.toolbar_drag_origin.get();
+                    s.toolbar_offset.set((ox + dx, oy + dy));
+                    s.place_toolbars();
+                })
+            }
+        });
+        drag.connect_drag_end(move |_, _, _| active.set(false));
+        overlay.add_controller(drag);
     }
 
     fn draw(&self, cr: &gtk4::cairo::Context, mon: usize, w: f64, h: f64) {
