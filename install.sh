@@ -64,7 +64,11 @@ fi
 
 # 3. Compilar e instalar.
 info "Compilando e instalando (la primera vez tarda unos minutos)…"
-cargo install --path . --locked
+# Instalaciones anteriores a la reorganización en workspace usaban el paquete "pashot".
+if cargo install --list | grep -q '^pashot v'; then
+    cargo uninstall pashot >/dev/null
+fi
+cargo install --path crates/pashot-gtk --locked
 
 BIN="$HOME/.cargo/bin/pashot"
 [ -x "$BIN" ] || BIN="$(command -v pashot)" || fail "no se encuentra el binario instalado"

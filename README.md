@@ -288,20 +288,19 @@ rm -r ~/Imágenes/Pashot ~/.local/share/pashot ~/.cache/pashot ~/.config/pashot
 
 ## Desarrollo
 
+El repositorio es un *workspace* de Cargo:
+
+| Crate | Qué es |
+|---|---|
+| `crates/pashot-core` | Lógica común sin interfaz: geometría y colocación de la barra, anotaciones y herramientas, estado de la captura, historial (SQLite), guardado, configuración. Con pruebas; compila en Linux, Windows y macOS. |
+| `crates/pashot-gtk` | La app de Linux (GNOME/Wayland, GTK4): portal de capturas, atajos de GNOME, ventanas, dibujo con Cairo. |
+
 ```sh
-cargo test            # pruebas (lógica de selección, barra, anotaciones, guardado, BD…)
-cargo run -- capture  # abre una captura con la versión de desarrollo
+cargo test --workspace     # todas las pruebas (Linux)
+cargo test -p pashot-core  # solo el núcleo (cualquier sistema)
+cargo run -p pashot-gtk -- capture
 ```
 
-| Módulo | Responsabilidad |
-|---|---|
-| `src/capture/` | Petición al portal de capturas y recorte por monitor |
-| `src/overlay/` | Ventanas por monitor, estado de la selección, teclado, barra de herramientas |
-| `src/annotate/` | Modelo de anotaciones, herramientas y dibujo con Cairo |
-| `src/geometry.rs` | Geometría y colocación de la barra |
-| `src/save.rs`, `src/db.rs` | Guardado de imágenes y miniaturas, historial SQLite |
-| `src/ui/` | Interfaz: ventana, Historial, Editor, Ajustes |
-| `src/history_model.rs`, `src/editor_model.rs`, `src/shortcuts.rs`, `src/config.rs` | Lógica de la interfaz (sin GTK, con pruebas) |
-| `src/setup.rs` | `pashot setup`, atajos de GNOME, autoconfiguración |
+GitHub Actions ejecuta las pruebas del núcleo en Linux, Windows y macOS en cada cambio.
 
-El diseño y el plan de implementación están en `docs/superpowers/`.
+El diseño y los planes de implementación están en `docs/superpowers/`.
