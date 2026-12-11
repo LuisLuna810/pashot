@@ -85,7 +85,7 @@ impl Session {
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .decorated(false)
-            .title("Capturador")
+            .title(crate::APP_NAME)
             .build();
         window.add_css_class("capt-overlay");
 
@@ -422,7 +422,7 @@ impl Session {
     fn show_error(&self, msg: &str) {
         tracing::error!("{msg}");
         let parent = self.windows.borrow().get(self.pointer_monitor.get()).cloned();
-        let dialog = gtk::AlertDialog::builder().message("Capturador").detail(msg).modal(true).build();
+        let dialog = gtk::AlertDialog::builder().message(crate::APP_NAME).detail(msg).modal(true).build();
         dialog.show(parent.as_ref());
     }
 

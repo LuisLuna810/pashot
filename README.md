@@ -1,52 +1,241 @@
-# Capturador
+# pashot
 
-Capturas de pantalla para GNOME/Wayland escritas en Rust: selecciona una zona en **cualquier
-monitor**, anótala con una barra de herramientas que **siempre queda visible**, y cada captura se
-guarda sola en un historial (original + anotaciones reeditables).
+Herramienta de capturas de pantalla para **GNOME sobre Wayland**, escrita en Rust. Selecciona
+una zona en **cualquiera de tus monitores**, anótala con una barra de herramientas que **siempre
+queda visible y pulsable**, y cada captura se guarda sola en un historial con las anotaciones
+reeditables.
+
+Nace para resolver dos problemas de Flameshot en GNOME/Wayland: que solo deja seleccionar en un
+monitor, y que con selecciones muy grandes la barra de herramientas queda fuera de la pantalla.
+
+## Características
+
+- Congela **todos los monitores** a la vez; seleccionas en el que quieras.
+- **Barra de herramientas que nunca se sale de la pantalla**: se coloca debajo, encima o a un lado
+  de la selección y, si no cabe en ningún sitio, dentro de ella. Se puede arrastrar por su asa.
+- Anotaciones **editables**: rectángulo, elipse, flecha, línea, lápiz, marcador, texto (con
+  tildes), pixelado y contador numerado; color, grosor y tamaño de letra; mover, borrar,
+  deshacer/rehacer.
+- **Guardado automático** de cada captura: imagen final, original sin anotaciones y anotaciones en
+  JSON (para reeditarlas desde el historial, en desarrollo).
+- Copia al portapapeles, que **sigue disponible tras cerrar** la captura.
+- Ligera: un binario de ~5 MB que queda residente para abrir la captura al instante.
+
+## Requisitos
+
+- GNOME (probado en GNOME 50) en sesión **Wayland**, con `xdg-desktop-portal` y
+  `xdg-desktop-portal-gnome` (vienen con GNOME).
+- Para compilar: Rust estable (`rustup`), GTK ≥ 4.14 y libadwaita ≥ 1.5 con sus cabeceras.
 
 ## Instalación
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev   # dependencias de compilación
-cargo install --path .                            # binario en ~/.cargo/bin/capturador
-capturador setup                                  # lanzador, autoarranque y atajo (Impr Pant)
-capturador &                                      # arranca el servicio sin cerrar sesión
+# 1. Dependencias de compilación (Debian, Ubuntu, Kali…)
+sudo apt install build-essential libgtk-4-dev libadwaita-1-dev
+#    Fedora: sudo dnf install gtk4-devel libadwaita-devel
+#    Arch:   sudo pacman -S gtk4 libadwaita
+
+# 2. Rust, si no lo tienes
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 3. Compilar e instalar (deja el binario en ~/.cargo/bin/pashot)
+git clone https://github.com/LuisLuna810/pashot.git
+cd pashot
+cargo install --path .
+
+# 4. Configurar: lanzador, arranque automático, atajo y permiso de captura
+pashot setup --hotkey '<Shift><Super>s' --allow-screenshots
+
+# 5. Arrancar el servicio ya (las próximas veces arranca solo al iniciar sesión)
+pashot &
 ```
 
-Otro atajo: `capturador setup --hotkey '<Shift><Super>s'` (formato de GNOME). Volver a ejecutarlo
-cambia el atajo; también se puede editar en *Ajustes → Teclado → Atajos personalizados*.
+Pulsa el atajo y listo.
 
-Si eliges `Print` y GNOME lo usa para su propia captura, `setup` pregunta antes de quitárselo
-(se restaura con `gsettings reset org.gnome.shell.keybindings show-screenshot-ui`).
+### ¿Qué hace `pashot setup`?
+
+| Paso | Detalle |
+|---|---|
+| Lanzador | `~/.local/share/applications/io.github.LuisLuna810.pashot.desktop` |
+| Arranque automático | `~/.config/autostart/io.github.LuisLuna810.pashot.desktop` |
+| Atajo de teclado | Atajo personalizado de GNOME que ejecuta `pashot capture` |
+| Permiso de captura | Guarda en el portal de GNOME que pashot puede capturar sin preguntar (con `--allow-screenshots`; si no, pregunta) |
+
+Se puede ejecutar las veces que quieras: actualiza lo existente sin duplicar nada.
 
 ## Uso
 
-`capturador capture` (o el atajo) congela todos los monitores. Arrastra para seleccionar; empezar en
-otro monitor descarta la selección anterior. Arrastra los bordes para redimensionar y el interior
-(herramienta Seleccionar) para mover.
+Pulsa el atajo (o ejecuta `pashot capture`). Todos los monitores se congelan y se oscurecen.
+
+1. **Arrastra** para seleccionar una zona en cualquier monitor. Empezar a arrastrar en otro sitio
+   crea una selección nueva (un clic suelto no borra nada).
+2. **Ajusta**: arrastra los bordes o esquinas para redimensionar; con la herramienta Seleccionar,
+   arrastra el interior para mover la selección.
+3. **Anota** con la barra de herramientas o con el teclado.
+4. **Termina** con `Enter` (copia y guarda) o `Esc` (cancela).
+
+### Atajos dentro de la captura
 
 | Tecla | Acción |
 |---|---|
-| `S` `R` `E` `A` `L` `P` `M` `T` `X` `N` | Seleccionar, rectángulo, elipse, flecha, línea, lápiz, marcador, texto, pixelar, contador |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | Deshacer / rehacer |
+| `S` | Seleccionar / mover (anotaciones y selección) |
+| `R` `E` `A` `L` | Rectángulo, elipse, flecha, línea |
+| `P` `M` | Lápiz, marcador (resaltado translúcido) |
+| `T` | Texto (mientras escribes, las letras escriben; `Esc` termina el texto) |
+| `X` `N` | Pixelar, contador numerado |
 | `Supr` | Borrar la anotación seleccionada |
-| Flechas (`Shift` ×10) | Mover la selección |
-| `Enter` / `Ctrl+C` | Copiar, guardar y cerrar (sin selección: el monitor entero bajo el ratón) |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Deshacer / rehacer |
+| Flechas (`Shift` = ×10) | Mover la selección píxel a píxel |
+| `Enter` o `Ctrl+C` | Copiar al portapapeles, guardar y cerrar |
 | `Ctrl+S` | Guardar sin copiar y cerrar |
 | `Ctrl+Shift+S` | Guardar como… (además del historial) |
-| `Esc` | Quitar la selección de la anotación; si no hay, cancelar |
+| `Esc` | Deseleccionar la anotación; si no hay ninguna, cancelar |
 
-Con la herramienta Texto, las letras escriben (no cambian de herramienta); `Esc` termina el texto.
+Sin selección, `Enter` / `Ctrl+S` capturan el **monitor entero** que está bajo el ratón.
 
-## Dónde se guarda
+## Cambiar el atajo de teclado
 
-- Imágenes: `~/Imágenes/Capturador/AAAA/MM/AAAA-MM-DD_HH-MM-SS.png` (final) y `….orig.png` (original).
-- Miniaturas: `~/.cache/capturador/thumbs/`.
-- Historial: `~/.local/share/capturador/capturador.db` (SQLite; incluye las anotaciones en JSON).
+Cualquiera de estas opciones:
 
-## Notas
+```sh
+# Con pashot (formato de GNOME)
+pashot setup --hotkey '<Control><Shift>s'
+pashot setup --hotkey 'Print'            # Impr Pant (pregunta antes de quitárselo a GNOME)
+```
 
-- La captura se pide al portal de GNOME (`org.freedesktop.portal.Screenshot`); tarda ~0,5 s en
-  responder, así que la superposición aparece ~0,6 s después del atajo.
-- El proceso queda residente para que el portapapeles de Wayland siga disponible tras cerrar.
-- Pruebas: `cargo test`.
+- **Desde Ajustes**: *Ajustes → Teclado → Ver y personalizar atajos → Atajos personalizados →
+  Pashot*.
+- **Desde la terminal**:
+  ```sh
+  gsettings set org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/pashot/ binding '<Shift><Super>s'
+  ```
+
+Formato: modificadores entre `< >` seguidos de la tecla, p. ej. `<Super>p`, `<Control><Alt>s`,
+`<Shift><Super>s`, `Print`.
+
+## Dónde se guarda todo
+
+| Qué | Dónde |
+|---|---|
+| Capturas (imagen final) | `~/Imágenes/Pashot/AAAA/MM/AAAA-MM-DD_HH-MM-SS.png` |
+| Original sin anotaciones | junto a la anterior, `….orig.png` |
+| Miniaturas | `~/.cache/pashot/thumbs/<id>.png` |
+| Historial (SQLite) | `~/.local/share/pashot/pashot.db` |
+| Binario | `~/.cargo/bin/pashot` |
+
+La carpeta de imágenes es la de tu sistema (`xdg-user-dir PICTURES`): `~/Imágenes` en español,
+`~/Pictures` en inglés. Si dos capturas caen en el mismo segundo, la segunda lleva sufijo `-2`.
+
+El historial guarda por captura: rutas, fecha, tamaño, monitor y las anotaciones en JSON. Puedes
+consultarlo con `sqlite3 ~/.local/share/pashot/pashot.db 'select id, path, monitor from captures'`.
+
+## Solución de problemas
+
+### «No se pudo capturar la pantalla: GNOME ha denegado la captura» / «Portal request didn't succeed»
+
+pashot no tiene permiso de captura. GNOME intenta preguntarte con un diálogo, pero no puede
+mostrarlo porque pashot corre en segundo plano, así que deniega la captura. Concédelo:
+
+```sh
+pashot setup --allow-screenshots
+```
+
+Comprobar el permiso:
+
+```sh
+gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
+  --object-path /org/freedesktop/impl/portal/PermissionStore \
+  --method org.freedesktop.impl.portal.PermissionStore.Lookup screenshot screenshot
+# Debe aparecer 'io.github.LuisLuna810.pashot': ['yes']
+```
+
+Retirarlo:
+
+```sh
+gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
+  --object-path /org/freedesktop/impl/portal/PermissionStore \
+  --method org.freedesktop.impl.portal.PermissionStore.DeletePermission screenshot screenshot io.github.LuisLuna810.pashot
+```
+
+### El atajo no hace nada
+
+1. **¿Está el servicio en marcha?** `pgrep -a pashot`. Si no, arráncalo con `pashot &` (o cierra
+   sesión y vuelve a entrar).
+2. **¿Funciona a mano?** Ejecuta `pashot capture`. Si eso abre la captura, el problema es el atajo.
+3. **¿Otro programa usa el mismo atajo?** Si otro atajo personalizado (p. ej. Flameshot) o uno de
+   GNOME usa la misma combinación, solo funciona uno. Revisa *Ajustes → Teclado → Atajos*.
+4. **`Impr Pant`** lo usa la captura propia de GNOME: `pashot setup --hotkey Print` pregunta antes de
+   quitárselo. Para devolvérselo: `gsettings reset org.gnome.shell.keybindings show-screenshot-ui`.
+
+### Venía de Flameshot
+
+Desactiva su atajo para que no compita con pashot (en *Ajustes → Teclado → Atajos
+personalizados*), o elige otra combinación para pashot.
+
+### Tarda medio segundo en aparecer
+
+Es el portal de capturas de GNOME, que tarda ~0,5 s en entregar la imagen; pashot añade ~0,1 s.
+En Wayland no hay una vía más rápida para apps normales.
+
+### El portapapeles está vacío al pegar
+
+En Wayland el contenido copiado desaparece si el programa que lo ofrece termina. pashot queda
+residente para evitarlo: comprueba que el servicio sigue en marcha (`pgrep -a pashot`).
+
+### Ver los registros
+
+```sh
+pkill pashot; pashot          # en primer plano, con los mensajes en la terminal
+journalctl --user -b | grep -i pashot   # si arrancó automáticamente
+```
+
+Los avisos `radv is not a conformant Vulkan implementation` o `VK_SUBOPTIMAL_KHR` vienen del driver
+gráfico de AMD y son inofensivos.
+
+### La compilación falla con «gtk4 was not found» o «libadwaita-1 not found»
+
+Faltan las cabeceras: `sudo apt install libgtk-4-dev libadwaita-1-dev` (ver Instalación).
+
+### ¿X11, KDE u otros escritorios?
+
+No están soportados por ahora: pashot está hecho y probado para GNOME sobre Wayland.
+Con monitores de **escalas distintas** (p. ej. portátil HiDPI + monitor normal) el recorte puede
+desplazarse; con escalas iguales funciona bien.
+
+## Desinstalar
+
+```sh
+pkill pashot
+cargo uninstall pashot
+rm ~/.local/share/applications/io.github.LuisLuna810.pashot.desktop \
+   ~/.config/autostart/io.github.LuisLuna810.pashot.desktop
+# Quita el atajo en Ajustes → Teclado → Atajos personalizados → Pashot
+# Opcional: tus capturas e historial
+rm -r ~/Imágenes/Pashot ~/.local/share/pashot ~/.cache/pashot
+```
+
+## Hoja de ruta
+
+- [x] Fase 1 — captura multi-monitor, anotaciones, guardado automático e historial en disco.
+- [ ] Fase 2 — ventana de historial: cuadrícula, búsqueda, filtros por fecha y monitor, reeditar
+      anotaciones, borrar con deshacer.
+- [ ] Fase 3 — filtro por aplicación (p. ej. capturas hechas en Chrome) mediante una pequeña
+      extensión de GNOME Shell.
+
+## Desarrollo
+
+```sh
+cargo test            # pruebas (lógica de selección, barra, anotaciones, guardado, BD…)
+cargo run -- capture  # abre una captura con la versión de desarrollo
+```
+
+| Módulo | Responsabilidad |
+|---|---|
+| `src/capture/` | Petición al portal de capturas y recorte por monitor |
+| `src/overlay/` | Ventanas por monitor, estado de la selección, teclado, barra de herramientas |
+| `src/annotate/` | Modelo de anotaciones, herramientas y dibujo con Cairo |
+| `src/geometry.rs` | Geometría y colocación de la barra |
+| `src/save.rs`, `src/db.rs` | Guardado de imágenes y miniaturas, historial SQLite |
+| `src/setup.rs` | `pashot setup` |
+
+El diseño y el plan de implementación están en `docs/superpowers/`.

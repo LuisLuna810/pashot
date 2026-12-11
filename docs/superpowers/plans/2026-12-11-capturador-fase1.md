@@ -1,5 +1,7 @@
 # Capturador — Fase 1 (captura) Implementation Plan
 
+> **Nota:** el proyecto se llamó «Capturador» durante el diseño y la fase 1; ahora se llama **pashot** (binario `pashot`, ID `io.github.LuisLuna810.pashot`, carpeta `~/Imágenes/Pashot`).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Un binario `capturador` en Rust que, al pulsar un atajo de GNOME, congela los dos monitores, deja seleccionar y anotar en cualquiera de ellos con una barra de herramientas siempre visible, copia/guarda el resultado y lo registra (original + anotaciones reeditables + PNG final) en SQLite.

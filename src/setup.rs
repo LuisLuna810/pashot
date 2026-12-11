@@ -1,16 +1,22 @@
 //! `capturador setup`: lanzador, autoarranque y atajo de teclado de GNOME.
 use std::path::Path;
 
-pub const KEYBINDING_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/capturador/";
+pub const KEYBINDING_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/pashot/";
+/// Atajo de la versión anterior (cuando la app se llamaba "capturador").
+pub const LEGACY_KEYBINDING_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/capturador/";
+const LEGACY_APP_ID: &str = "io.github.capturador";
 
-const APP_ID: &str = "io.github.capturador";
+use crate::{APP_ID, APP_NAME, BIN_NAME};
+
 const MEDIA_KEYS: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const CUSTOM_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
+const PERMISSION_STORE: &str = "org.freedesktop.impl.portal.PermissionStore";
+const PERMISSION_STORE_PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
 
 /// Lanzador (también da al portal el ID de aplicación para recordar el permiso de captura).
 pub fn desktop_entry(exec: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Capturador\nComment=Capturas de pantalla multi-monitor con historial\n\
+        "[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=Capturas de pantalla multi-monitor con historial\n\
          Exec={} capture\nIcon=applets-screenshooter-symbolic\nTerminal=false\nCategories=Utility;Graphics;\n",
         exec.display()
     )
@@ -19,24 +25,47 @@ pub fn desktop_entry(exec: &Path) -> String {
 /// Arranque residente al iniciar sesión.
 pub fn autostart_entry(exec: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Capturador\nExec={}\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec={}\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
         exec.display()
     )
 }
 
-/// Añade `path` a una lista GVariant de cadenas (salida de `gsettings get`) sin duplicar.
-pub fn merge_keybinding_list(existing: &str, path: &str) -> String {
+fn parse_list(existing: &str) -> Vec<String> {
     let inner = existing.trim().trim_start_matches("@as").trim().trim_start_matches('[').trim_end_matches(']');
-    let mut items: Vec<String> = inner
-        .split(',')
-        .map(|s| s.trim().trim_matches('\'').to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !items.iter().any(|s| s == path) {
-        items.push(path.to_string());
+    inner.split(',').map(|s| s.trim().trim_matches('\'').to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+fn format_list(items: &[String]) -> String {
+    if items.is_empty() {
+        return "@as []".to_string();
     }
     let quoted: Vec<String> = items.iter().map(|s| format!("'{s}'")).collect();
     format!("[{}]", quoted.join(", "))
+}
+
+/// Quita `path` de una lista GVariant de cadenas (salida de `gsettings get`).
+pub fn remove_from_keybinding_list(existing: &str, path: &str) -> String {
+    let items: Vec<String> = parse_list(existing).into_iter().filter(|s| s != path).collect();
+    format_list(&items)
+}
+
+/// Argumentos de `gdbus` que guardan el permiso de captura del portal para `app_id`.
+pub fn grant_permission_args(app_id: &str) -> Vec<String> {
+    let method = format!("{PERMISSION_STORE}.SetPermission");
+    ["call", "--session", "--dest", PERMISSION_STORE, "--object-path", PERMISSION_STORE_PATH, "--method", &method,
+     "screenshot", "true", "screenshot", app_id, "['yes']"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Añade `path` a una lista GVariant de cadenas (salida de `gsettings get`) sin duplicar.
+pub fn merge_keybinding_list(existing: &str, path: &str) -> String {
+    let mut items = parse_list(existing);
+    if !items.iter().any(|s| s == path) {
+        items.push(path.to_string());
+    }
+    format_list(&items)
 }
 
 fn gsettings(args: &[&str]) -> anyhow::Result<String> {
@@ -55,37 +84,69 @@ fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
 }
 
 fn ask_yes_no(question: &str) -> bool {
-    use std::io::Write;
+    use std::io::{IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        return false;
+    }
     print!("{question} [s/N] ");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
     std::io::stdin().read_line(&mut line).is_ok() && matches!(line.trim().to_lowercase().as_str(), "s" | "si" | "sí" | "y" | "yes")
 }
 
-/// Instala lanzador y autoarranque y registra el atajo personalizado de GNOME.
-pub fn run(hotkey: &str) -> anyhow::Result<()> {
+/// ¿Tiene ya la app permiso de captura en el almacén de permisos del portal?
+fn has_screenshot_permission() -> bool {
+    let out = std::process::Command::new("gdbus")
+        .args(["call", "--session", "--dest", PERMISSION_STORE, "--object-path", PERMISSION_STORE_PATH,
+               "--method", &format!("{PERMISSION_STORE}.Lookup"), "screenshot", "screenshot"])
+        .output();
+    matches!(out, Ok(o) if o.status.success()
+        && String::from_utf8_lossy(&o.stdout).contains(&format!("'{APP_ID}': ['yes']")))
+}
+
+/// Quita lanzadores y atajo de la versión anterior ("capturador").
+fn remove_legacy(dirs: &directories::BaseDirs) {
+    for path in [
+        dirs.data_dir().join(format!("applications/{LEGACY_APP_ID}.desktop")),
+        dirs.config_dir().join(format!("autostart/{LEGACY_APP_ID}.desktop")),
+    ] {
+        if path.exists() && std::fs::remove_file(&path).is_ok() {
+            println!("  eliminado {} (versión anterior)", path.display());
+        }
+    }
+    if let Ok(list) = gsettings(&["get", MEDIA_KEYS, "custom-keybindings"]) {
+        if list.contains(LEGACY_KEYBINDING_PATH) {
+            let cleaned = remove_from_keybinding_list(&list, LEGACY_KEYBINDING_PATH);
+            if gsettings(&["set", MEDIA_KEYS, "custom-keybindings", &cleaned]).is_ok() {
+                let schema = format!("{CUSTOM_SCHEMA}:{LEGACY_KEYBINDING_PATH}");
+                for key in ["name", "command", "binding"] {
+                    let _ = gsettings(&["reset", &schema, key]);
+                }
+                println!("  eliminado el atajo de la versión anterior");
+            }
+        }
+    }
+}
+
+/// Instala lanzador y autoarranque, registra el atajo de GNOME y, si se acepta, el permiso de captura.
+pub fn run(hotkey: &str, allow_screenshots: bool) -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;
     let dirs = directories::BaseDirs::new().ok_or_else(|| anyhow::anyhow!("sin directorio personal"))?;
-    println!("Instalando Capturador ({})", exe.display());
+    println!("Instalando {APP_NAME} ({})", exe.display());
     write_file(&dirs.data_dir().join(format!("applications/{APP_ID}.desktop")), &desktop_entry(&exe))?;
     write_file(&dirs.config_dir().join(format!("autostart/{APP_ID}.desktop")), &autostart_entry(&exe))?;
-
-    let manual = format!(
-        "Para ponerlo a mano: Ajustes → Teclado → Ver y personalizar atajos → Atajos personalizados → +\n  \
-         Nombre: Capturador · Orden: {} capture · Atajo: {hotkey}",
-        exe.display()
-    );
+    remove_legacy(&dirs);
 
     if hotkey == "Print" {
         if let Ok(gnome) = gsettings(&["get", "org.gnome.shell.keybindings", "show-screenshot-ui"]) {
             if gnome.contains("'Print'") {
                 println!("GNOME usa ahora «Impr Pant» para su propia captura ({gnome}).");
-                if ask_yes_no("¿Quitárselo a GNOME para que lo use Capturador?") {
+                if ask_yes_no(&format!("¿Quitárselo a GNOME para que lo use {APP_NAME}?")) {
                     gsettings(&["set", "org.gnome.shell.keybindings", "show-screenshot-ui", "[]"])?;
-                    println!("  atajo de captura de GNOME desactivado (se restaura con: gsettings reset org.gnome.shell.keybindings show-screenshot-ui)");
+                    println!("  atajo de GNOME desactivado (se restaura con: gsettings reset org.gnome.shell.keybindings show-screenshot-ui)");
                 } else {
                     println!("No he tocado el atajo de GNOME; «Impr Pant» seguirá abriendo la captura de GNOME.");
-                    println!("Elige otro atajo con: capturador setup --hotkey '<Control><Shift>s'");
+                    println!("Elige otro atajo con: {BIN_NAME} setup --hotkey '<Shift><Super>s'");
                 }
             }
         }
@@ -95,17 +156,39 @@ pub fn run(hotkey: &str) -> anyhow::Result<()> {
         let list = gsettings(&["get", MEDIA_KEYS, "custom-keybindings"])?;
         gsettings(&["set", MEDIA_KEYS, "custom-keybindings", &merge_keybinding_list(&list, KEYBINDING_PATH)])?;
         let schema = format!("{CUSTOM_SCHEMA}:{KEYBINDING_PATH}");
-        gsettings(&["set", &schema, "name", "Capturador"])?;
+        gsettings(&["set", &schema, "name", APP_NAME])?;
         gsettings(&["set", &schema, "command", &format!("{} capture", exe.display())])?;
         gsettings(&["set", &schema, "binding", hotkey])?;
         Ok(())
     })();
     match result {
         Ok(()) => println!("Atajo «{hotkey}» registrado en GNOME."),
-        Err(e) => println!("No se pudo registrar el atajo automáticamente: {e}"),
+        Err(e) => {
+            println!("No se pudo registrar el atajo automáticamente: {e}");
+            println!(
+                "Ponlo a mano: Ajustes → Teclado → Ver y personalizar atajos → Atajos personalizados → +\n  \
+                 Nombre: {APP_NAME} · Orden: {} capture · Atajo: {hotkey}",
+                exe.display()
+            );
+        }
     }
-    println!("{manual}");
-    println!("Para que el servicio arranque ya sin cerrar sesión: {} &", exe.display());
+
+    // Permiso de captura: sin él, GNOME intenta preguntar con un diálogo que no puede mostrar
+    // (la app corre en segundo plano) y deniega la captura.
+    if has_screenshot_permission() {
+        println!("Permiso de captura de pantalla: ya concedido.");
+    } else if allow_screenshots
+        || ask_yes_no(&format!("¿Permitir que {APP_NAME} haga capturas de pantalla sin preguntar? (necesario)"))
+    {
+        let out = std::process::Command::new("gdbus").args(grant_permission_args(APP_ID)).output()?;
+        anyhow::ensure!(out.status.success(), "no se pudo guardar el permiso: {}", String::from_utf8_lossy(&out.stderr).trim());
+        println!("Permiso de captura de pantalla concedido.");
+    } else {
+        println!("Falta el permiso de captura de pantalla; sin él GNOME denegará las capturas.");
+        println!("Concédelo con: {BIN_NAME} setup --allow-screenshots");
+    }
+
+    println!("Para arrancar el servicio sin cerrar sesión: {} &", exe.display());
     Ok(())
 }
 
@@ -115,13 +198,37 @@ mod tests {
 
     #[test]
     fn entries_point_to_exe() {
-        let e = Path::new("/home/u/.cargo/bin/capturador");
+        let e = Path::new("/home/u/.cargo/bin/pashot");
         let d = desktop_entry(e);
-        assert!(d.contains("Exec=/home/u/.cargo/bin/capturador capture\n"));
+        assert!(d.contains("Exec=/home/u/.cargo/bin/pashot capture\n"));
+        assert!(d.contains("Name=Pashot\n"));
         assert!(d.starts_with("[Desktop Entry]"));
         let a = autostart_entry(e);
-        assert!(a.contains("Exec=/home/u/.cargo/bin/capturador\n"));
+        assert!(a.contains("Exec=/home/u/.cargo/bin/pashot\n"));
         assert!(a.contains("X-GNOME-Autostart-enabled=true"));
+    }
+
+    #[test]
+    fn keybinding_list_remove() {
+        let old = LEGACY_KEYBINDING_PATH;
+        let other = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/";
+        assert_eq!(remove_from_keybinding_list(&format!("['{other}', '{old}']"), old), format!("['{other}']"));
+        assert_eq!(remove_from_keybinding_list(&format!("['{old}']"), old), "@as []");
+        assert_eq!(remove_from_keybinding_list(&format!("['{other}']"), old), format!("['{other}']"));
+    }
+
+    #[test]
+    fn grant_permission_command() {
+        assert_eq!(
+            grant_permission_args("io.github.LuisLuna810.pashot"),
+            [
+                "call", "--session",
+                "--dest", "org.freedesktop.impl.portal.PermissionStore",
+                "--object-path", "/org/freedesktop/impl/portal/PermissionStore",
+                "--method", "org.freedesktop.impl.portal.PermissionStore.SetPermission",
+                "screenshot", "true", "screenshot", "io.github.LuisLuna810.pashot", "['yes']",
+            ]
+        );
     }
 
     #[test]

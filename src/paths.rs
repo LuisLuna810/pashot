@@ -9,26 +9,26 @@ pub struct CapturePaths {
 }
 
 fn project_dirs() -> anyhow::Result<directories::ProjectDirs> {
-    directories::ProjectDirs::from("io.github", "", "capturador")
+    directories::ProjectDirs::from("io.github", "LuisLuna810", crate::BIN_NAME)
         .context("no se pudo determinar el directorio personal")
 }
 
-/// `<carpeta de imágenes XDG>/Capturador`.
+/// `<carpeta de imágenes XDG>/Pashot`.
 pub fn captures_root() -> anyhow::Result<PathBuf> {
     let dirs = directories::UserDirs::new().context("no se pudo determinar el directorio personal")?;
     let pictures = dirs
         .picture_dir()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| dirs.home_dir().join("Pictures"));
-    Ok(pictures.join("Capturador"))
+    Ok(pictures.join(crate::APP_NAME))
 }
 
-/// `~/.local/share/capturador`.
+/// `~/.local/share/pashot`.
 pub fn data_dir() -> anyhow::Result<PathBuf> {
     Ok(project_dirs()?.data_dir().to_path_buf())
 }
 
-/// `~/.cache/capturador`.
+/// `~/.cache/pashot`.
 pub fn cache_dir() -> anyhow::Result<PathBuf> {
     Ok(project_dirs()?.cache_dir().to_path_buf())
 }

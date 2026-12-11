@@ -1,6 +1,6 @@
-//! Aplicación residente de instancia única (`io.github.capturador`).
+//! Aplicación residente de instancia única (`io.github.LuisLuna810.pashot`).
 //!
-//! `capturador capture` reenvía la orden por D-Bus a la instancia viva, así la superposición
+//! `pashot capture` reenvía la orden por D-Bus a la instancia viva, así la superposición
 //! aparece al instante y el portapapeles de Wayland sigue disponible tras cerrarla.
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ use crate::db::Db;
 use crate::geometry::Rect;
 use crate::overlay::session::Session;
 
-pub const APP_ID: &str = "io.github.capturador";
+use crate::{APP_ID, APP_NAME, BIN_NAME};
 
 pub struct Services {
     pub db: Db,
@@ -29,13 +29,13 @@ pub struct Services {
 impl Services {
     fn init() -> anyhow::Result<Services> {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()?;
-        let db = Db::open(&crate::paths::data_dir()?.join("capturador.db"))?;
+        let db = Db::open(&crate::paths::data_dir()?.join(format!("{BIN_NAME}.db")))?;
         let root = crate::paths::captures_root()?;
         let thumbs = crate::paths::cache_dir()?.join("thumbs");
         rt.block_on(async {
             match tokio::time::timeout(Duration::from_secs(2), portal::register_host_app()).await {
                 Ok(Ok(())) => tracing::info!("registrado en el portal como {APP_ID}"),
-                Ok(Err(e)) => tracing::warn!("no se pudo registrar en el portal (¿falta `capturador setup`?): {e:#}"),
+                Ok(Err(e)) => tracing::warn!("no se pudo registrar en el portal (¿falta `pashot setup`?): {e:#}"),
                 Err(_) => tracing::warn!("el registro en el portal no respondió"),
             }
         });
@@ -67,7 +67,7 @@ pub fn run(cmd: Cmd) -> glib::ExitCode {
             Ok(s) => *svc.borrow_mut() = Some(Rc::new(s)),
             Err(e) => {
                 tracing::error!("no se pudo iniciar: {e:#}");
-                notify(app, "No se pudo iniciar Capturador", &format!("{e:#}"));
+                notify(app, &format!("No se pudo iniciar {APP_NAME}"), &format!("{e:#}"));
             }
         }
         // Residente: no salir al cerrar la última ventana.
@@ -95,7 +95,7 @@ pub fn run(cmd: Cmd) -> glib::ExitCode {
     });
     app.connect_activate(|_| {});
 
-    let mut args = vec!["capturador".to_string()];
+    let mut args = vec![BIN_NAME.to_string()];
     if matches!(cmd, Cmd::Capture) {
         args.push("capture".to_string());
     }
@@ -129,7 +129,7 @@ fn start_capture(app: &adw::Application, services: Rc<Services>, current: Curren
         if let Err(e) = result {
             *current.borrow_mut() = CaptureState::default();
             tracing::error!("captura fallida: {e:#}");
-            notify(&app, "No se pudo capturar la pantalla", &format!("{e:#}"));
+            notify(&app, "No se pudo capturar la pantalla", &explain_capture_error(&format!("{e:#}")));
         }
     });
 }
@@ -150,5 +150,33 @@ fn list_monitors() -> Vec<(String, Rect, gdk::Monitor)> {
 fn notify(app: &adw::Application, title: &str, body: &str) {
     let n = gio::Notification::new(title);
     n.set_body(Some(body));
-    app.send_notification(Some("capturador-error"), &n);
+    app.send_notification(Some("pashot-error"), &n);
+}
+
+/// Mensaje para el usuario cuando falla una captura, con la solución si se conoce.
+pub fn explain_capture_error(err: &str) -> String {
+    if err.contains("didn't succeed") || err.contains("Cancelled") {
+        format!(
+            "GNOME ha denegado la captura: {APP_NAME} no tiene permiso de captura de pantalla. \
+             Ejecuta en una terminal: pashot setup --allow-screenshots"
+        )
+    } else {
+        err.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn denied_portal_suggests_permission_command() {
+        let msg = explain_capture_error("Portal request didn't succeed with no information");
+        assert!(msg.contains("pashot setup --allow-screenshots"), "{msg}");
+    }
+
+    #[test]
+    fn other_errors_are_shown_as_is() {
+        assert_eq!(explain_capture_error("no se encontraron monitores"), "no se encontraron monitores");
+    }
 }

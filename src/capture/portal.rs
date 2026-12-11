@@ -21,12 +21,10 @@ pub fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(out)))
 }
 
-const APP_ID: &str = "io.github.capturador";
-
 /// Registra la app en el portal para que GNOME recuerde el permiso de captura.
 /// Debe llamarse una vez, antes de cualquier otra petición al portal.
 pub async fn register_host_app() -> anyhow::Result<()> {
-    let id = ashpd::AppID::try_from(APP_ID)?;
+    let id = ashpd::AppID::try_from(crate::APP_ID)?;
     ashpd::register_host_app(id).await?;
     Ok(())
 }

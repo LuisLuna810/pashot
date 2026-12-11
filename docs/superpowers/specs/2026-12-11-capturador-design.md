@@ -1,5 +1,7 @@
 # Capturador — diseño
 
+> **Nota:** el proyecto se llamó «Capturador» durante el diseño y la fase 1; ahora se llama **pashot** (binario `pashot`, ID `io.github.LuisLuna810.pashot`, carpeta `~/Imágenes/Pashot`).
+
 Fecha: 2026-12-11
 
 ## Intención

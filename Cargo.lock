@@ -171,29 +171,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "capturador"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ashpd",
- "async-channel",
- "chrono",
- "clap",
- "directories",
- "gtk4",
- "image",
- "libadwaita",
- "pangocairo",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1079,6 +1056,29 @@ name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
+
+[[package]]
+name = "pashot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ashpd",
+ "async-channel",
+ "chrono",
+ "clap",
+ "directories",
+ "gtk4",
+ "image",
+ "libadwaita",
+ "pangocairo",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "pin-project-lite"
