@@ -8,6 +8,7 @@ use pashot_core::overlay::state::FinishAction;
 
 use crate::Command;
 use crate::overlay::{Session, SessionEnd};
+use crate::platform::desktop::{self, Action, Desktop, Inbox};
 use crate::render::SkiaFlattener;
 
 pub struct Services {
@@ -29,6 +30,9 @@ impl Services {
 pub struct PashotApp {
     services: Option<Services>,
     pending: Vec<Command>,
+    inbox: Inbox,
+    desktop: Option<Desktop>,
+    autostart: bool,
     session: Option<Session>,
     /// El portapapeles se mantiene vivo mientras la app corre (en algunos sistemas el contenido
     /// desaparece si su dueño se destruye).
@@ -36,19 +40,55 @@ pub struct PashotApp {
 }
 
 impl PashotApp {
-    pub fn new(_cc: &eframe::CreationContext<'_>, command: Command) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, command: Command) -> Self {
         let services = Services::init().map_err(|e| tracing::error!("no se pudo iniciar: {e:#}")).ok();
+        let inbox = Inbox::new(cc.egui_ctx.clone());
+        let ipc_inbox = inbox.clone();
+        if let Err(e) = crate::platform::ipc::listen(&crate::platform::ipc::socket_name(), move |c| ipc_inbox.push(Action::Run(c))) {
+            tracing::warn!("no se pudo escuchar órdenes de otras instancias: {e:#}");
+        }
         PashotApp {
             services,
             pending: if command == Command::Daemon { Vec::new() } else { vec![command] },
+            inbox,
+            desktop: None,
+            autostart: pashot_core::config::Config::load().autostart,
             session: None,
             clipboard: None,
         }
     }
 
-    /// Encola una orden (desde atajos, bandeja o una segunda ejecución).
-    pub fn push(&mut self, command: Command) {
-        self.pending.push(command);
+    /// Primer fotograma: atajos globales, bandeja y arranque automático (en macOS deben crearse
+    /// con el bucle de eventos ya en marcha).
+    fn start_desktop(&mut self) {
+        let cfg = pashot_core::config::Config::load();
+        let capture = if cfg.capture_hotkey.is_empty() { desktop::default_capture_hotkey().to_string() } else { cfg.capture_hotkey.clone() };
+        let history = if cfg.history_hotkey.is_empty() { desktop::default_history_hotkey().to_string() } else { cfg.history_hotkey.clone() };
+        let d = Desktop::start(self.inbox.clone(), &capture, &history, cfg.autostart);
+        if let Err(e) = desktop::set_autostart(cfg.autostart) {
+            tracing::warn!("no se pudo configurar el inicio automático: {e:#}");
+        }
+        for w in &d.warnings {
+            tracing::warn!("{w}");
+        }
+        show_warnings(&d.warnings);
+        self.desktop = Some(d);
+    }
+
+    fn toggle_autostart(&mut self) {
+        let on = !self.autostart;
+        match desktop::set_autostart(on) {
+            Ok(()) => {
+                self.autostart = on;
+                let mut cfg = pashot_core::config::Config::load();
+                cfg.autostart = on;
+                let _ = cfg.save();
+            }
+            Err(e) => tracing::warn!("no se pudo cambiar el inicio automático: {e:#}"),
+        }
+        if let Some(d) = &self.desktop {
+            d.set_autostart_checked(self.autostart);
+        }
     }
 
     fn start_capture(&mut self) {
@@ -113,6 +153,21 @@ impl PashotApp {
     }
 }
 
+/// Avisos al arrancar (p. ej. un atajo ya usado por otra app).
+#[cfg(any(windows, target_os = "macos"))]
+fn show_warnings(warnings: &[String]) {
+    if !warnings.is_empty() {
+        rfd::MessageDialog::new()
+            .set_title(crate::APP_NAME)
+            .set_description(warnings.join("\n"))
+            .set_level(rfd::MessageLevel::Warning)
+            .show();
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn show_warnings(_warnings: &[String]) {}
+
 /// "Guardar como…": diálogo nativo tras cerrar la superposición (si no, quedaría tapado).
 #[cfg(any(windows, target_os = "macos"))]
 fn save_as(final_png: &std::path::Path) {
@@ -131,6 +186,21 @@ fn save_as(final_png: &std::path::Path) {
 
 impl eframe::App for PashotApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.desktop.is_none() {
+            self.start_desktop();
+        }
+        for action in self.inbox.take() {
+            match action {
+                Action::Run(cmd) => self.pending.push(cmd),
+                Action::OpenFolder => {
+                    if let Some(s) = &self.services {
+                        desktop::open_folder(&s.root);
+                    }
+                }
+                Action::ToggleAutostart => self.toggle_autostart(),
+                Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            }
+        }
         for cmd in std::mem::take(&mut self.pending) {
             match cmd {
                 Command::Capture => self.start_capture(),

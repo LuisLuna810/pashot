@@ -19,11 +19,26 @@ pub struct Config {
     pub window_height: i32,
     /// Atajos quitados a GNOME (`"esquema clave"`), para poder devolvérselos.
     pub restore_gnome: Vec<String>,
+    /// Windows/macOS: atajo de captura en formato `global-hotkey` (vacío = el de cada sistema).
+    pub capture_hotkey: String,
+    /// Windows/macOS: atajo de la interfaz (vacío = el de cada sistema).
+    pub history_hotkey: String,
+    /// Windows/macOS: iniciar pashot con el sistema.
+    pub autostart: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { open_editor_after_capture: false, last_tab: Tab::History, window_width: 1100, window_height: 720, restore_gnome: Vec::new() }
+        Config {
+            open_editor_after_capture: false,
+            last_tab: Tab::History,
+            window_width: 1100,
+            window_height: 720,
+            restore_gnome: Vec::new(),
+            capture_hotkey: String::new(),
+            history_hotkey: String::new(),
+            autostart: true,
+        }
     }
 }
 
@@ -79,6 +94,7 @@ mod tests {
         assert_eq!(c, Config::default());
         assert!(!c.open_editor_after_capture);
         assert_eq!((c.window_width, c.window_height, c.last_tab), (1100, 720, Tab::History));
+        assert!(c.autostart && c.capture_hotkey.is_empty());
     }
 
     #[test]

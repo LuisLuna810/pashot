@@ -32,6 +32,10 @@ fn main() -> eframe::Result {
     tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
     let args: Vec<String> = std::env::args().collect();
     let command = parse_command(&args);
+    // Instancia única: si ya hay un pashot en marcha, se le pasa la orden y se termina.
+    if platform::ipc::send(&platform::ipc::socket_name(), command) {
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(APP_NAME)
