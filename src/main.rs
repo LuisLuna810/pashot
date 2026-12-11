@@ -33,11 +33,16 @@ pub enum Cmd {
     Daemon,
     /// Abre la superposición de captura.
     Capture,
+    /// Abre la interfaz (historial y editor).
+    History,
     /// Instala autoarranque, lanzador y atajo de teclado de GNOME.
     Setup {
         /// Atajo en formato de GNOME, p. ej. "Print" o "<Control><Shift>s".
         #[arg(long, default_value = "Print")]
         hotkey: String,
+        /// Atajo para abrir la interfaz.
+        #[arg(long, default_value = setup::DEFAULT_HISTORY_HOTKEY)]
+        history_hotkey: String,
         /// Obsoleta: el permiso de captura ya se concede siempre. Se acepta por compatibilidad.
         #[arg(long, hide = true)]
         allow_screenshots: bool,
@@ -47,8 +52,8 @@ pub enum Cmd {
 fn main() {
     tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
     let cmd = Cli::parse().cmd.unwrap_or(Cmd::Daemon);
-    if let Cmd::Setup { hotkey, .. } = &cmd {
-        if let Err(e) = setup::run(hotkey) {
+    if let Cmd::Setup { hotkey, history_hotkey, .. } = &cmd {
+        if let Err(e) = setup::run(hotkey, history_hotkey) {
             eprintln!("error: {e:#}");
             std::process::exit(1);
         }

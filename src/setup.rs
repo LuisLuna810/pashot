@@ -2,6 +2,9 @@
 use std::path::Path;
 
 pub const KEYBINDING_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/pashot/";
+/// Atajo para abrir la interfaz.
+pub const HISTORY_KEYBINDING_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/pashot-history/";
+pub const DEFAULT_HISTORY_HOTKEY: &str = "<Shift><Super>h";
 /// Atajo de la versión anterior (cuando la app se llamaba "capturador").
 pub const LEGACY_KEYBINDING_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/capturador/";
 const LEGACY_APP_ID: &str = "io.github.capturador";
@@ -14,11 +17,13 @@ const PERMISSION_STORE: &str = "org.freedesktop.impl.portal.PermissionStore";
 const PERMISSION_STORE_PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
 
 /// Lanzador (también da al portal el ID de aplicación para recordar el permiso de captura).
+/// Lanzador: abre la interfaz; la acción "Capturar" hace una captura.
 pub fn desktop_entry(exec: &Path) -> String {
+    let exe = exec.display();
     format!(
         "[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=Capturas de pantalla multi-monitor con historial\n\
-         Exec={} capture\nIcon=applets-screenshooter-symbolic\nTerminal=false\nCategories=Utility;Graphics;\n",
-        exec.display()
+         Exec={exe} history\nIcon=applets-screenshooter-symbolic\nTerminal=false\nCategories=Utility;Graphics;\n\
+         Actions=capture;\n\n[Desktop Action capture]\nName=Capturar\nExec={exe} capture\n"
     )
 }
 
@@ -41,6 +46,73 @@ fn format_list(items: &[String]) -> String {
     }
     let quoted: Vec<String> = items.iter().map(|s| format!("'{s}'")).collect();
     format!("[{}]", quoted.join(", "))
+}
+
+/// Anota en la configuración que se quitó a GNOME `schema key` (sin duplicar).
+pub fn record_taken(schema: &str, key: &str, cfg: &mut crate::config::Config) {
+    let entry = format!("{schema} {key}");
+    if !cfg.restore_gnome.contains(&entry) {
+        cfg.restore_gnome.push(entry);
+    }
+}
+
+/// Quita una combinación a un atajo propio de GNOME y lo anota para poder devolvérselo.
+pub fn take_from_gnome(schema: &str, key: &str, cfg: &mut crate::config::Config) -> anyhow::Result<()> {
+    gsettings(&["set", schema, key, "[]"])?;
+    record_taken(schema, key, cfg);
+    cfg.save()
+}
+
+/// Devuelve a GNOME un atajo quitado antes (`entry` = "esquema clave").
+pub fn give_back_to_gnome(entry: &str, cfg: &mut crate::config::Config) -> anyhow::Result<()> {
+    let (schema, key) = entry.split_once(' ').ok_or_else(|| anyhow::anyhow!("entrada inválida: {entry}"))?;
+    gsettings(&["reset", schema, key])?;
+    cfg.restore_gnome.retain(|e| e != entry);
+    cfg.save()
+}
+
+/// Crea o actualiza un atajo personalizado de GNOME (lo añade a la lista si falta).
+pub fn set_custom_binding(path: &str, name: &str, command: &str, binding: &str) -> anyhow::Result<()> {
+    let list = gsettings(&["get", MEDIA_KEYS, "custom-keybindings"])?;
+    let merged = merge_keybinding_list(&list, path);
+    if merged != format_list(&parse_list(&list)) {
+        gsettings(&["set", MEDIA_KEYS, "custom-keybindings", &merged])?;
+    }
+    let schema = format!("{CUSTOM_SCHEMA}:{path}");
+    gsettings(&["set", &schema, "name", name])?;
+    gsettings(&["set", &schema, "command", command])?;
+    gsettings(&["set", &schema, "binding", binding])?;
+    Ok(())
+}
+
+/// Combinación actual de un atajo personalizado (`None` si no está registrado; `""` = desactivado).
+pub fn get_custom_binding(path: &str) -> Option<String> {
+    let list = gsettings(&["get", MEDIA_KEYS, "custom-keybindings"]).ok()?;
+    if !parse_list(&list).iter().any(|p| p == path) {
+        return None;
+    }
+    let schema = format!("{CUSTOM_SCHEMA}:{path}");
+    gsettings(&["get", &schema, "binding"]).ok().map(|b| b.trim_matches('\'').to_string())
+}
+
+/// Registra el atajo de la interfaz si no existe (migración desde la fase 1). Si la combinación
+/// por defecto ya está ocupada, lo crea desactivado. Devuelve `true` si lo ha creado.
+pub fn ensure_history_shortcut() -> anyhow::Result<bool> {
+    if get_custom_binding(HISTORY_KEYBINDING_PATH).is_some() {
+        return Ok(false);
+    }
+    let conflicts = crate::shortcuts::find_conflicts(
+        DEFAULT_HISTORY_HOTKEY,
+        &crate::shortcuts::read_bindings(),
+        &[KEYBINDING_PATH, HISTORY_KEYBINDING_PATH],
+    );
+    let binding = if conflicts.is_empty() { DEFAULT_HISTORY_HOTKEY } else {
+        tracing::warn!("{DEFAULT_HISTORY_HOTKEY} ya está en uso ({}); el atajo de la interfaz queda desactivado", conflicts[0].name);
+        ""
+    };
+    let exe = std::env::current_exe()?;
+    set_custom_binding(HISTORY_KEYBINDING_PATH, &format!("{APP_NAME} (interfaz)"), &format!("{} history", exe.display()), binding)?;
+    Ok(true)
 }
 
 /// Quita `path` de una lista GVariant de cadenas (salida de `gsettings get`).
@@ -163,7 +235,7 @@ fn remove_legacy(dirs: &directories::BaseDirs) {
 }
 
 /// Instala lanzador y autoarranque, registra el atajo de GNOME y, si se acepta, el permiso de captura.
-pub fn run(hotkey: &str) -> anyhow::Result<()> {
+pub fn run(hotkey: &str, history_hotkey: &str) -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;
     let dirs = directories::BaseDirs::new().ok_or_else(|| anyhow::anyhow!("sin directorio personal"))?;
     println!("Instalando {APP_NAME} ({})", exe.display());
@@ -176,7 +248,8 @@ pub fn run(hotkey: &str) -> anyhow::Result<()> {
             if gnome.contains("'Print'") {
                 println!("GNOME usa ahora «Impr Pant» para su propia captura ({gnome}).");
                 if ask_yes_no(&format!("¿Quitárselo a GNOME para que lo use {APP_NAME}?")) {
-                    gsettings(&["set", "org.gnome.shell.keybindings", "show-screenshot-ui", "[]"])?;
+                    let mut cfg = crate::config::Config::load();
+                    take_from_gnome("org.gnome.shell.keybindings", "show-screenshot-ui", &mut cfg)?;
                     println!("  atajo de GNOME desactivado (se restaura con: gsettings reset org.gnome.shell.keybindings show-screenshot-ui)");
                 } else {
                     println!("No he tocado el atajo de GNOME; «Impr Pant» seguirá abriendo la captura de GNOME.");
@@ -186,17 +259,16 @@ pub fn run(hotkey: &str) -> anyhow::Result<()> {
         }
     }
 
-    let result = (|| -> anyhow::Result<()> {
-        let list = gsettings(&["get", MEDIA_KEYS, "custom-keybindings"])?;
-        gsettings(&["set", MEDIA_KEYS, "custom-keybindings", &merge_keybinding_list(&list, KEYBINDING_PATH)])?;
-        let schema = format!("{CUSTOM_SCHEMA}:{KEYBINDING_PATH}");
-        gsettings(&["set", &schema, "name", APP_NAME])?;
-        gsettings(&["set", &schema, "command", &format!("{} capture", exe.display())])?;
-        gsettings(&["set", &schema, "binding", hotkey])?;
-        Ok(())
-    })();
+    let result = set_custom_binding(KEYBINDING_PATH, APP_NAME, &format!("{} capture", exe.display()), hotkey).and_then(|_| {
+        set_custom_binding(
+            HISTORY_KEYBINDING_PATH,
+            &format!("{APP_NAME} (interfaz)"),
+            &format!("{} history", exe.display()),
+            history_hotkey,
+        )
+    });
     match result {
-        Ok(()) => println!("Atajo «{hotkey}» registrado en GNOME."),
+        Ok(()) => println!("Atajos registrados en GNOME: captura «{hotkey}», interfaz «{history_hotkey}»."),
         Err(e) => {
             println!("No se pudo registrar el atajo automáticamente: {e}");
             println!(
@@ -231,6 +303,22 @@ mod tests {
         let a = autostart_entry(e);
         assert!(a.contains("Exec=/home/u/.cargo/bin/pashot\n"));
         assert!(a.contains("X-GNOME-Autostart-enabled=true"));
+    }
+
+    #[test]
+    fn desktop_entry_opens_interface_with_capture_action() {
+        let d = desktop_entry(Path::new("/b/pashot"));
+        assert!(d.contains("Exec=/b/pashot history\n"), "{d}");
+        assert!(d.contains("Actions=capture;\n"));
+        assert!(d.contains("[Desktop Action capture]\nName=Capturar\nExec=/b/pashot capture\n"));
+    }
+
+    #[test]
+    fn restore_entry_format() {
+        let mut c = crate::config::Config::default();
+        record_taken("org.gnome.shell.keybindings", "show-screenshot-ui", &mut c);
+        record_taken("org.gnome.shell.keybindings", "show-screenshot-ui", &mut c);
+        assert_eq!(c.restore_gnome, vec!["org.gnome.shell.keybindings show-screenshot-ui".to_string()]);
     }
 
     #[test]

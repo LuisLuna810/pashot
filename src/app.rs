@@ -46,6 +46,11 @@ impl Services {
                 Err(_) => tracing::warn!("el registro en el portal no respondió"),
             }
         });
+        match crate::setup::ensure_history_shortcut() {
+            Ok(true) => tracing::info!("atajo de la interfaz registrado"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("no se pudo registrar el atajo de la interfaz: {e:#}"),
+        }
         match crate::setup::ensure_screenshot_permission() {
             Ok(true) => tracing::info!("permiso de captura de pantalla concedido a {APP_ID}"),
             Ok(false) => {}
@@ -98,18 +103,40 @@ pub fn run(cmd: Cmd) -> glib::ExitCode {
     });
     app.add_action(&capture);
 
+    let history = gio::SimpleAction::new("history", None);
+    let (svc, app_weak) = (services.clone(), app.downgrade());
+    history.connect_activate(move |_, _| {
+        let (Some(app), Some(services)) = (app_weak.upgrade(), svc.borrow().clone()) else { return };
+        open_window(&app, services, None);
+    });
+    app.add_action(&history);
+
+    let edit = gio::SimpleAction::new("edit", Some(glib::VariantTy::INT64));
+    let (svc, app_weak) = (services.clone(), app.downgrade());
+    edit.connect_activate(move |_, param| {
+        let (Some(app), Some(services)) = (app_weak.upgrade(), svc.borrow().clone()) else { return };
+        open_window(&app, services, param.and_then(|p| p.get::<i64>()));
+    });
+    app.add_action(&edit);
+
+    // Sin subcomando (autoarranque) no se abre nada: solo queda residente.
     app.connect_command_line(|app, cmdline| {
         let args: Vec<String> = cmdline.arguments().iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        if args.iter().skip(1).any(|a| a == "capture") {
-            app.activate_action("capture", None);
+        match args.get(1).map(String::as_str) {
+            Some("capture") => app.activate_action("capture", None),
+            Some("history") => app.activate_action("history", None),
+            _ => {}
         }
         glib::ExitCode::SUCCESS
     });
-    app.connect_activate(|_| {});
+    // Activación por D-Bus (p. ej. desde el lanzador): abre la interfaz.
+    app.connect_activate(|app| app.activate_action("history", None));
 
     let mut args = vec![BIN_NAME.to_string()];
-    if matches!(cmd, Cmd::Capture) {
-        args.push("capture".to_string());
+    match cmd {
+        Cmd::Capture => args.push("capture".to_string()),
+        Cmd::History => args.push("history".to_string()),
+        _ => {}
     }
     app.run_with_args(&args)
 }
@@ -144,6 +171,11 @@ fn start_capture(app: &adw::Application, services: Rc<Services>, current: Curren
             notify(&app, "No se pudo capturar la pantalla", &explain_capture_error(&format!("{e:#}")));
         }
     });
+}
+
+/// Abre (o presenta) la ventana de la interfaz; `edit` = captura a abrir en el Editor.
+fn open_window(_app: &adw::Application, _services: Rc<Services>, edit: Option<i64>) {
+    tracing::info!("abrir interfaz (editar: {edit:?}) — pendiente");
 }
 
 fn list_monitors() -> Vec<(String, Rect, gdk::Monitor)> {
