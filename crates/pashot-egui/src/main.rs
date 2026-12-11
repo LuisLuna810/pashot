@@ -9,6 +9,7 @@ mod keys;
 mod overlay;
 mod platform;
 mod render;
+mod ui;
 
 pub use pashot_core::{APP_ID, APP_NAME, BIN_NAME};
 

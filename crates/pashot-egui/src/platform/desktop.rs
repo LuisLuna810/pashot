@@ -102,9 +102,12 @@ mod imp {
 
     use super::*;
 
+    type Bindings = std::sync::Arc<std::sync::Mutex<Vec<(Command, HotKey)>>>;
+
     /// Lo que debe seguir vivo mientras corre la app.
     pub struct Desktop {
-        _manager: Option<GlobalHotKeyManager>,
+        manager: Option<GlobalHotKeyManager>,
+        bindings: Bindings,
         _tray: Option<TrayIcon>,
         autostart_item: Option<CheckMenuItem>,
         /// Avisos para mostrar al usuario (p. ej. atajo ocupado).
@@ -115,34 +118,37 @@ mod imp {
         pub fn start(inbox: Inbox, capture: &str, history: &str, autostart: bool) -> Desktop {
             let mut warnings = Vec::new();
             let manager = GlobalHotKeyManager::new().map_err(|e| warnings.push(format!("No se pudieron registrar atajos: {e}"))).ok();
-            let mut ids = Vec::new();
+            let bindings: Bindings = Default::default();
             if let Some(m) = &manager {
                 for (spec, cmd) in [(capture, Command::Capture), (history, Command::History)] {
                     match HotKey::from_str(spec) {
                         Ok(hk) => match m.register(hk) {
-                            Ok(()) => ids.push((hk.id(), cmd)),
+                            Ok(()) => bindings.lock().expect("atajos").push((cmd, hk)),
                             Err(e) => warnings.push(format!("El atajo {} ya está en uso ({e}).", display_hotkey(spec))),
                         },
                         Err(e) => warnings.push(format!("Atajo no válido «{spec}»: {e}")),
                     }
                 }
             }
-            let hk_inbox = inbox.clone();
+            let (hk_inbox, hk_bindings) = (inbox.clone(), bindings.clone());
             GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
                 if ev.state == HotKeyState::Pressed {
-                    if let Some((_, cmd)) = ids.iter().find(|(id, _)| *id == ev.id) {
-                        hk_inbox.push(Action::Run(*cmd));
+                    let cmd = hk_bindings.lock().ok().and_then(|b| b.iter().find(|(_, hk)| hk.id() == ev.id).map(|(c, _)| *c));
+                    if let Some(cmd) = cmd {
+                        hk_inbox.push(Action::Run(cmd));
                     }
                 }
             }));
 
             let menu = Menu::new();
             let capture_item = MenuItem::new(format!("Capturar\t{}", display_hotkey(capture)), true, None);
+            let window_item = MenuItem::new(format!("Abrir pashot\t{}", display_hotkey(history)), true, None);
             let folder_item = MenuItem::new("Abrir carpeta de capturas", true, None);
             let autostart_item = CheckMenuItem::new("Iniciar con el sistema", true, autostart, None);
             let quit_item = MenuItem::new("Salir", true, None);
             let _ = menu.append_items(&[
                 &capture_item,
+                &window_item,
                 &PredefinedMenuItem::separator(),
                 &folder_item,
                 &autostart_item,
@@ -164,6 +170,7 @@ mod imp {
                 .ok();
             let ids = [
                 (capture_item.id().clone(), Action::Run(Command::Capture)),
+                (window_item.id().clone(), Action::Run(Command::History)),
                 (folder_item.id().clone(), Action::OpenFolder),
                 (autostart_item.id().clone(), Action::ToggleAutostart),
                 (quit_item.id().clone(), Action::Quit),
@@ -175,7 +182,28 @@ mod imp {
                 }
             });
             MenuEvent::set_event_handler(Some(handler));
-            Desktop { _manager: manager, _tray: tray, autostart_item: Some(autostart_item), warnings }
+            Desktop { manager, bindings, _tray: tray, autostart_item: Some(autostart_item), warnings }
+        }
+
+        /// Cambia el atajo de una orden. Si la combinación nueva está ocupada, se conserva la
+        /// anterior y se devuelve el motivo. `spec` vacío = sin atajo.
+        pub fn rebind(&self, cmd: Command, spec: &str) -> Result<(), String> {
+            let Some(m) = &self.manager else { return Err("los atajos globales no están disponibles".into()) };
+            let new = if spec.is_empty() { None } else { Some(HotKey::from_str(spec).map_err(|e| e.to_string())?) };
+            if let Some(hk) = new {
+                m.register(hk).map_err(|_| "Esa combinación ya está en uso".to_string())?;
+            }
+            let mut b = self.bindings.lock().map_err(|_| "error interno".to_string())?;
+            if let Some(pos) = b.iter().position(|(c, _)| *c == cmd) {
+                let (_, old) = b.remove(pos);
+                if Some(old) != new {
+                    let _ = m.unregister(old);
+                }
+            }
+            if let Some(hk) = new {
+                b.push((cmd, hk));
+            }
+            Ok(())
         }
 
         pub fn set_autostart_checked(&self, on: bool) {
@@ -209,6 +237,30 @@ mod imp {
             tracing::warn!("no se pudo abrir {}: {e}", path.display());
         }
     }
+
+    /// Abre un archivo con la aplicación predeterminada.
+    pub fn open_file(path: &std::path::Path) {
+        let result = if cfg!(windows) {
+            std::process::Command::new("cmd").args(["/C", "start", ""]).arg(path).spawn()
+        } else {
+            std::process::Command::new("open").arg(path).spawn()
+        };
+        if let Err(e) = result {
+            tracing::warn!("no se pudo abrir {}: {e}", path.display());
+        }
+    }
+
+    /// Muestra un archivo seleccionado en su carpeta.
+    pub fn reveal_file(path: &std::path::Path) {
+        let result = if cfg!(windows) {
+            std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn()
+        } else {
+            std::process::Command::new("open").arg("-R").arg(path).spawn()
+        };
+        if let Err(e) = result {
+            tracing::warn!("no se pudo mostrar {}: {e}", path.display());
+        }
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -224,6 +276,17 @@ mod imp {
             Desktop { warnings: Vec::new() }
         }
         pub fn set_autostart_checked(&self, _on: bool) {}
+        pub fn rebind(&self, _cmd: Command, _spec: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    pub fn open_file(path: &std::path::Path) {
+        tracing::info!("abrir archivo: {}", path.display());
+    }
+
+    pub fn reveal_file(path: &std::path::Path) {
+        tracing::info!("mostrar archivo: {}", path.display());
     }
 
     pub fn set_autostart(_on: bool) -> anyhow::Result<()> {

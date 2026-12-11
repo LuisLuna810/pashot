@@ -33,6 +33,7 @@ pub struct PashotApp {
     inbox: Inbox,
     desktop: Option<Desktop>,
     autostart: bool,
+    interface: crate::ui::Interface,
     /// Fotogramas en los que aún hay que (re)ocultar la ventana raíz tras mostrarla eframe.
     hide_root_frames: u8,
     session: Option<Session>,
@@ -56,6 +57,7 @@ impl PashotApp {
             desktop: None,
             autostart: pashot_core::config::Config::load().autostart,
             hide_root_frames: 10,
+            interface: crate::ui::Interface::new(),
             session: None,
             clipboard: None,
         }
@@ -144,11 +146,21 @@ impl PashotApp {
             }
         };
         tracing::info!("captura {} guardada en {}", saved.id, saved.final_png.display());
+        self.interface.refresh();
+        if pashot_core::config::Config::load().open_editor_after_capture {
+            self.open_interface(Some(saved.id));
+        }
         match action {
             FinishAction::CopyAndSave => self.copy(&saved.image),
             FinishAction::SaveOnly => {}
             FinishAction::SaveAs => save_as(&saved.final_png),
         }
+    }
+
+    fn open_interface(&mut self, edit: Option<i64>) {
+        let Some(services) = &self.services else { return };
+        let mut env = crate::ui::Env { services, clipboard: &mut self.clipboard, desktop: self.desktop.as_ref() };
+        self.interface.open(edit, &mut env);
     }
 
     fn copy(&mut self, img: &image::RgbaImage) {
@@ -230,11 +242,11 @@ impl eframe::App for PashotApp {
         for cmd in std::mem::take(&mut self.pending) {
             match cmd {
                 Command::Capture => self.start_capture(),
-                Command::History => tracing::info!("la interfaz llega en el siguiente bloque"),
+                Command::History => self.open_interface(None),
                 Command::Daemon => {}
             }
         }
-        if self.session.is_some() {
+        if self.session.is_some() || self.interface.is_open() {
             // Con la ventana raíz oculta, eframe no pinta nada salvo que se pida.
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
         }
@@ -242,6 +254,15 @@ impl eframe::App for PashotApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.interface.is_open() {
+            if let Some(services) = &self.services {
+                let mut env = crate::ui::Env { services, clipboard: &mut self.clipboard, desktop: self.desktop.as_ref() };
+                self.interface.show(&ctx, &mut env);
+            }
+            if self.interface.is_open() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+            }
+        }
         if let Some(session) = self.session.as_mut() {
             if let Some(end) = session.show(&ctx) {
                 self.session = None;

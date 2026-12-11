@@ -285,7 +285,7 @@ impl Session {
             ToolbarEvent::Redo => self.key(OverlayKey::Tool(Key::Redo)),
             ToolbarEvent::Save => self.finish(FinishAction::SaveOnly),
             ToolbarEvent::Copy => self.finish(FinishAction::CopyAndSave),
-            ToolbarEvent::Close => self.end = Some(SessionEnd::Aborted),
+            ToolbarEvent::Close | ToolbarEvent::Delete => self.end = Some(SessionEnd::Aborted),
         }
     }
 }

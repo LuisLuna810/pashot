@@ -27,6 +27,14 @@ pub enum ToolbarEvent {
     Save,
     Copy,
     Close,
+    Delete,
+}
+
+/// Dónde se usa la barra: en la superposición (Cancelar) o en el Editor (Borrar captura).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarKind {
+    Overlay,
+    Editor,
 }
 
 const TOOLS: [(Tool, &str); 10] = [
@@ -63,6 +71,79 @@ fn button(ui: &mut egui::Ui, selected: bool, tip: &str, draw: impl FnOnce(&egui:
 
 /// Dibuja la barra y devuelve lo que se haya pulsado.
 pub fn show(ui: &mut egui::Ui, tool: Tool, style: &Style) -> Vec<ToolbarEvent> {
+    show_kind(ui, tool, style, ToolbarKind::Overlay)
+}
+
+/// Barra en dos filas (superposición) o en una sola (Editor).
+pub fn show_kind(ui: &mut egui::Ui, tool: Tool, style: &Style, kind: ToolbarKind) -> Vec<ToolbarEvent> {
+    if kind == ToolbarKind::Editor {
+        let mut out = Vec::new();
+        ui.horizontal(|ui| {
+            out.extend(tool_buttons(ui, tool));
+            ui.separator();
+            out.extend(property_buttons(ui, style));
+            ui.separator();
+            let actions: [(ToolbarEvent, &str); 2] = [(ToolbarEvent::Undo, "Deshacer (Ctrl+Z)"), (ToolbarEvent::Redo, "Rehacer (Ctrl+Shift+Z)")];
+            for (ev, tip) in actions {
+                if button(ui, false, tip, |p, r, c| action_icon(p, r, c, ev)) {
+                    out.push(ev);
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let actions: [(ToolbarEvent, &str); 3] =
+                    [(ToolbarEvent::Delete, "Borrar captura (Supr)"), (ToolbarEvent::Save, "Guardar (Ctrl+S)"), (ToolbarEvent::Copy, "Copiar (Ctrl+C)")];
+                for (ev, tip) in actions {
+                    if button(ui, false, tip, |p, r, c| action_icon(p, r, c, ev)) {
+                        out.push(ev);
+                    }
+                }
+            });
+        });
+        return out;
+    }
+    show_overlay(ui, tool, style)
+}
+
+fn tool_buttons(ui: &mut egui::Ui, tool: Tool) -> Vec<ToolbarEvent> {
+    let mut out = Vec::new();
+    for (t, tip) in TOOLS {
+        if button(ui, t == tool, tip, |p, r, c| tool_icon(p, r, c, t)) {
+            out.push(ToolbarEvent::Tool(t));
+        }
+    }
+    out
+}
+
+fn property_buttons(ui: &mut egui::Ui, style: &Style) -> Vec<ToolbarEvent> {
+    let mut out = Vec::new();
+    for (i, col) in PALETTE.into_iter().enumerate() {
+        if button(ui, style.color == col, &format!("Color {}", i + 1), |p, r, _| {
+            p.circle_filled(r.center(), 8.0, Color32::from_rgb(col.0, col.1, col.2));
+            p.circle_stroke(r.center(), 8.0, Stroke::new(1.0, Color32::from_gray(128)));
+        }) {
+            out.push(ToolbarEvent::Color(col));
+        }
+    }
+    ui.separator();
+    for w in WIDTHS {
+        if button(ui, style.width == w, &format!("Grosor {w}"), |p, r, c| {
+            p.line_segment([r.left_center(), r.right_center()], Stroke::new(w as f32, c));
+        }) {
+            out.push(ToolbarEvent::Width(w));
+        }
+    }
+    ui.separator();
+    for (i, f) in FONT_SIZES.into_iter().enumerate() {
+        if button(ui, style.font_size == f, &format!("Tamaño de letra {f}"), |p, r, c| {
+            p.text(r.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional([12.0, 16.0, 21.0][i]), c);
+        }) {
+            out.push(ToolbarEvent::FontSize(f));
+        }
+    }
+    out
+}
+
+fn show_overlay(ui: &mut egui::Ui, tool: Tool, style: &Style) -> Vec<ToolbarEvent> {
     let mut out = Vec::new();
     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
     ui.horizontal(|ui| {
@@ -137,6 +218,13 @@ fn action_icon(p: &egui::Painter, r: ERect, c: Color32, ev: ToolbarEvent) {
         ToolbarEvent::Copy => {
             p.rect_stroke(ERect::from_min_max(at(7., 7.), at(17., 17.)), 2.0, s, StrokeKind::Middle);
             p.rect_stroke(ERect::from_min_max(at(3., 3.), at(13., 13.)), 2.0, s, StrokeKind::Middle);
+        }
+        ToolbarEvent::Delete => {
+            p.line_segment([at(3., 5.), at(17., 5.)], s);
+            p.line_segment([at(8., 3.), at(12., 3.)], s);
+            p.rect_stroke(ERect::from_min_max(at(5., 5.), at(15., 17.)), 1.0, s, StrokeKind::Middle);
+            p.line_segment([at(8.5, 8.), at(8.5, 14.)], s);
+            p.line_segment([at(11.5, 8.), at(11.5, 14.)], s);
         }
         _ => {
             p.line_segment([at(4., 4.), at(16., 16.)], s);
