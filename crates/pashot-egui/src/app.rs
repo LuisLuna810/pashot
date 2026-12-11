@@ -99,6 +99,18 @@ impl PashotApp {
         match crate::platform::capture::capture_all() {
             Ok(shots) => {
                 tracing::info!("captura de {} monitores en {} ms", shots.len(), started.elapsed().as_millis());
+                for s in &shots {
+                    tracing::info!(
+                        "  monitor {:?}: origen {:?}, {}x{} px, escala {}, imagen {}x{}",
+                        s.monitor.name,
+                        s.monitor.origin_px,
+                        s.monitor.size_px.0,
+                        s.monitor.size_px.1,
+                        s.monitor.scale,
+                        s.image.width(),
+                        s.image.height()
+                    );
+                }
                 let mut session = Session::new(shots);
                 if let Some(Ok(scene)) = pashot_core::demo::scene() {
                     session.apply_scene(&scene);

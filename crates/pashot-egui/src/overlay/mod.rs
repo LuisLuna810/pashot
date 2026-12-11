@@ -26,6 +26,8 @@ pub struct Session {
     shots: Vec<Shot>,
     textures: Vec<Option<egui::TextureHandle>>,
     state: OverlayState,
+    /// Fotogramas pintados (para el registro de diagnóstico).
+    frames: u64,
     pointer_monitor: usize,
     dragging: Option<usize>,
     /// Última posición del puntero (monitor, coordenadas locales).
@@ -45,6 +47,7 @@ impl Session {
             shots,
             textures: vec![None; n],
             state,
+            frames: 0,
             pointer_monitor: 0,
             dragging: None,
             hover: None,
@@ -69,6 +72,10 @@ impl Session {
 
     /// Muestra las ventanas; devuelve `Some` cuando la sesión termina (y deja de mostrarlas).
     pub fn show(&mut self, ctx: &egui::Context) -> Option<SessionEnd> {
+        self.frames += 1;
+        if self.frames <= 3 || self.frames % 120 == 0 {
+            tracing::debug!("sesión: fotograma {} ({} monitores)", self.frames, self.shots.len());
+        }
         for i in 0..self.shots.len() {
             let m = &self.shots[i].monitor;
             let logical = m.logical();
@@ -85,7 +92,12 @@ impl Session {
                 // con una ventana sin bordes del tamaño del monitor.
                 .with_fullscreen(!cfg!(target_os = "macos"));
             let id = ViewportId::from_hash_of(("pashot-overlay", i));
-            ctx.show_viewport_immediate(id, builder, |ui, _class| self.monitor_ui(ui, i));
+            ctx.show_viewport_immediate(id, builder, |ui, class| {
+                if self.frames <= 3 {
+                    tracing::debug!("  ventana {i}: incrustada={}, área {:?}, ppp {}", matches!(class, egui::ViewportClass::EmbeddedWindow), ui.max_rect(), ui.ctx().pixels_per_point());
+                }
+                self.monitor_ui(ui, i)
+            });
             if self.end.is_some() {
                 break;
             }
@@ -97,6 +109,7 @@ impl Session {
         self.textures[i]
             .get_or_insert_with(|| {
                 let img = &self.shots[i].image;
+                tracing::debug!("textura del monitor {i}: {}x{}", img.width(), img.height());
                 let color = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
                 ctx.load_texture(format!("pashot-shot-{i}"), color, egui::TextureOptions::LINEAR)
             })

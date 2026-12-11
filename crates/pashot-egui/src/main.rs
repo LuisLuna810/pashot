@@ -28,8 +28,23 @@ fn parse_command(args: &[String]) -> Command {
     }
 }
 
+/// Registro en `<datos>/pashot.log` (se reinicia en cada arranque); en Windows la app no tiene
+/// consola, así que es la única forma de ver qué pasa. También incluye los mensajes de eframe.
+fn init_logging() {
+    let file = pashot_core::paths::data_dir().ok().and_then(|dir| {
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::File::create(dir.join("pashot.log")).ok()
+    });
+    let builder = tracing_subscriber::fmt().with_max_level(tracing::Level::DEBUG).with_target(true).with_ansi(false);
+    match file {
+        Some(f) => builder.with_writer(std::sync::Mutex::new(f)).init(),
+        None => builder.init(),
+    }
+    tracing::info!("pashot {} ({})", env!("CARGO_PKG_VERSION"), std::env::consts::OS);
+}
+
 fn main() -> eframe::Result {
-    tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
+    init_logging();
     let args: Vec<String> = std::env::args().collect();
     let command = parse_command(&args);
     // Instancia única: si ya hay un pashot en marcha, se le pasa la orden y se termina.
