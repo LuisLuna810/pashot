@@ -72,6 +72,7 @@ impl MainWindow {
             .title(crate::APP_NAME)
             .default_width(cfg.window_width.max(600))
             .default_height(cfg.window_height.max(400))
+            .maximized(true)
             .build();
 
         let stack = adw::ViewStack::new();
