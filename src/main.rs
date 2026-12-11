@@ -1,6 +1,7 @@
 mod annotate;
 mod app;
 mod capture;
+mod config;
 mod db;
 mod geometry;
 mod overlay;
