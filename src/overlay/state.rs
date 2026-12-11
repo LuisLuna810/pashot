@@ -35,7 +35,9 @@ impl Edges {
 #[derive(Debug)]
 enum Phase {
     Idle,
-    Selecting { start: (f64, f64) },
+    /// `started` pasa a verdadero cuando el arrastre supera `MIN_SELECTION`; hasta entonces la
+    /// selección y las anotaciones anteriores se conservan (un clic suelto no borra nada).
+    Selecting { mon: usize, start: (f64, f64), started: bool },
     Resizing { edges: Edges, orig: Rect, start: (f64, f64) },
     MovingSelection { orig: Rect, start: (f64, f64) },
     Delegated,
@@ -72,7 +74,7 @@ impl OverlayState {
 
     /// Verdadero mientras se arrastra para crear la selección (la barra se oculta).
     pub fn is_selecting(&self) -> bool {
-        matches!(self.phase, Phase::Selecting { .. })
+        matches!(self.phase, Phase::Selecting { started: true, .. })
     }
 
     fn local_bounds(&self, mon: usize) -> Rect {
@@ -113,9 +115,8 @@ impl OverlayState {
     }
 
     fn start_selecting(&mut self, mon: usize, p: (f64, f64)) {
-        self.reset();
-        self.active = Some(mon);
-        self.phase = Phase::Selecting { start: p };
+        self.tools.finish_text(&mut self.doc);
+        self.phase = Phase::Selecting { mon, start: p, started: false };
     }
 
     pub fn pointer_press(&mut self, mon: usize, p: (f64, f64)) {
@@ -143,13 +144,31 @@ impl OverlayState {
     }
 
     pub fn pointer_motion(&mut self, mon: usize, p: (f64, f64)) {
+        if let Phase::Selecting { mon: sel_mon, start, started } = self.phase {
+            if sel_mon != mon {
+                return;
+            }
+            let bounds = self.local_bounds(mon);
+            let q = (p.0.clamp(bounds.x, bounds.right()), p.1.clamp(bounds.y, bounds.bottom()));
+            let r = Rect::from_points(start, q);
+            if !started {
+                if r.w < MIN_SELECTION && r.h < MIN_SELECTION {
+                    return;
+                }
+                self.reset();
+                self.active = Some(mon);
+                self.phase = Phase::Selecting { mon, start, started: true };
+            }
+            self.selection = Some(r);
+            return;
+        }
         if self.active != Some(mon) {
             return;
         }
         let bounds = self.local_bounds(mon);
         let clamp = |q: (f64, f64)| (q.0.clamp(bounds.x, bounds.right()), q.1.clamp(bounds.y, bounds.bottom()));
         match self.phase {
-            Phase::Selecting { start } => self.selection = Some(Rect::from_points(start, clamp(p))),
+            Phase::Selecting { .. } => {}
             Phase::Resizing { edges, orig, start } => {
                 let q = clamp(p);
                 let (dx, dy) = (q.0 - start.0, q.1 - start.1);
@@ -175,7 +194,7 @@ impl OverlayState {
     pub fn pointer_release(&mut self, mon: usize, p: (f64, f64)) {
         self.pointer_motion(mon, p);
         match std::mem::replace(&mut self.phase, Phase::Idle) {
-            Phase::Selecting { .. } => {
+            Phase::Selecting { started: true, .. } => {
                 let tiny = self.selection.is_none_or(|s| s.w < MIN_SELECTION || s.h < MIN_SELECTION);
                 if tiny {
                     self.selection = None;
@@ -311,6 +330,21 @@ mod tests {
         let (mon, px, items) = s.export(3840, 2160).unwrap();
         assert_eq!((mon, px), (1, (200, 200, 400, 400)));
         assert_eq!(rect_of(&items[0]), Rect { x: 100., y: 100., w: 100., h: 100. });
+    }
+
+    #[test]
+    fn stray_click_outside_keeps_selection_and_annotations() {
+        let mut s = two_mons();
+        drag(&mut s, 0, (100., 100.), (300., 300.));
+        s.tools.tool = Tool::Rect;
+        drag(&mut s, 0, (150., 150.), (200., 200.));
+        for mon in [0, 1] {
+            s.pointer_press(mon, (800., 800.));
+            s.pointer_release(mon, (800., 800.));
+        }
+        assert_eq!(s.active, Some(0));
+        assert_eq!(s.selection, Some(Rect { x: 100., y: 100., w: 200., h: 200. }));
+        assert_eq!(s.doc.items.len(), 1);
     }
 
     #[test]
