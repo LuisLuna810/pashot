@@ -4,6 +4,7 @@ mod db;
 mod geometry;
 mod overlay;
 mod paths;
+mod save;
 mod setup;
 
 use clap::{Parser, Subcommand};
