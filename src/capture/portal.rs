@@ -47,14 +47,37 @@ pub async fn grab_full_desktop() -> anyhow::Result<PathBuf> {
 pub fn grab_blocking_on(rt: &tokio::runtime::Runtime) -> async_channel::Receiver<anyhow::Result<PathBuf>> {
     let (tx, rx) = async_channel::bounded(1);
     rt.spawn(async move {
-        let _ = tx.send(grab_full_desktop().await).await;
+        let _ = tx.send(with_timeout(PORTAL_TIMEOUT, grab_full_desktop()).await).await;
     });
     rx
+}
+
+/// Tiempo máximo de espera al portal antes de dar la captura por fallida.
+pub const PORTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Convierte una espera excesiva en error (para no dejar la app bloqueada esperando al portal).
+pub async fn with_timeout<T>(
+    limit: std::time::Duration,
+    fut: impl std::future::Future<Output = anyhow::Result<T>>,
+) -> anyhow::Result<T> {
+    tokio::time::timeout(limit, fut)
+        .await
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("el portal de capturas no respondió en {} s", limit.as_secs())))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stalled_request_times_out_with_error() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let res: anyhow::Result<()> = rt.block_on(with_timeout(
+            std::time::Duration::from_millis(20),
+            std::future::pending::<anyhow::Result<()>>(),
+        ));
+        assert!(res.unwrap_err().to_string().contains("no respondió"));
+    }
 
     #[test]
     fn decodes_file_uri_with_escapes() {
