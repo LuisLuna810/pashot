@@ -168,11 +168,13 @@ mod imp {
                 (autostart_item.id().clone(), Action::ToggleAutostart),
                 (quit_item.id().clone(), Action::Quit),
             ];
-            MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
+            // muda espera el manejador como `Arc<dyn Fn(MenuEvent) + Send + Sync>`.
+            let handler: std::sync::Arc<dyn Fn(MenuEvent) + Send + Sync> = std::sync::Arc::new(move |ev: MenuEvent| {
                 if let Some((_, a)) = ids.iter().find(|(id, _)| *id == ev.id) {
                     inbox.push(*a);
                 }
-            }));
+            });
+            MenuEvent::set_event_handler(Some(handler));
             Desktop { _manager: manager, _tray: tray, autostart_item: Some(autostart_item), warnings }
         }
 
