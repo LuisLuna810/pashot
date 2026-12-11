@@ -286,14 +286,6 @@ gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
 rm -r ~/Imágenes/Pashot ~/.local/share/pashot ~/.cache/pashot ~/.config/pashot
 ```
 
-## Hoja de ruta
-
-- [x] Fase 1 — captura multi-monitor, anotaciones, guardado automático e historial en disco.
-- [x] Fase 2 — interfaz: historial con filtros y búsqueda, editor con bandeja de recientes,
-      ajustes de atajos y «abrir tras capturar».
-- [ ] Fase 3 — filtro por aplicación (p. ej. capturas hechas en Chrome) mediante una pequeña
-      extensión de GNOME Shell.
-
 ## Desarrollo
 
 ```sh
