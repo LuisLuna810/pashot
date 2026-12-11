@@ -30,38 +30,53 @@ monitor, y que con selecciones muy grandes la barra de herramientas queda fuera 
 ## Instalación
 
 ```sh
-# 1. Dependencias de compilación (Debian, Ubuntu, Kali…)
-sudo apt install build-essential libgtk-4-dev libadwaita-1-dev
+# 1. Dependencias de compilación
+sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev   # Debian, Ubuntu, Kali…
 #    Fedora: sudo dnf install gtk4-devel libadwaita-devel
 #    Arch:   sudo pacman -S gtk4 libadwaita
 
 # 2. Rust, si no lo tienes
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-# 3. Compilar e instalar (deja el binario en ~/.cargo/bin/pashot)
+# 3. Instalar
 git clone https://github.com/LuisLuna810/pashot.git
 cd pashot
+./install.sh
+```
+
+Y listo: pulsa **`Shift+Super+S`**. No hace falta configurar nada más.
+
+`install.sh` compila e instala el binario en `~/.cargo/bin/pashot`, configura lanzador,
+arranque automático, atajo y permiso de captura, y arranca el servicio. Para usar otro atajo:
+
+```sh
+PASHOT_HOTKEY='<Control><Shift>s' ./install.sh
+```
+
+### Instalación manual
+
+```sh
 cargo install --path .
-
-# 4. Configurar: lanzador, arranque automático, atajo y permiso de captura
-pashot setup --hotkey '<Shift><Super>s' --allow-screenshots
-
-# 5. Arrancar el servicio ya (las próximas veces arranca solo al iniciar sesión)
+pashot setup --hotkey '<Shift><Super>s'
 pashot &
 ```
 
-Pulsa el atajo y listo.
+### Qué se configura
 
-### ¿Qué hace `pashot setup`?
-
-| Paso | Detalle |
+| Qué | Dónde / cómo |
 |---|---|
 | Lanzador | `~/.local/share/applications/io.github.LuisLuna810.pashot.desktop` |
 | Arranque automático | `~/.config/autostart/io.github.LuisLuna810.pashot.desktop` |
 | Atajo de teclado | Atajo personalizado de GNOME que ejecuta `pashot capture` |
-| Permiso de captura | Guarda en el portal de GNOME que pashot puede capturar sin preguntar (con `--allow-screenshots`; si no, pregunta) |
+| Permiso de captura | Se guarda en el portal de GNOME que pashot puede capturar |
 
-Se puede ejecutar las veces que quieras: actualiza lo existente sin duplicar nada.
+**Sobre el permiso de captura.** En Wayland, GNOME solo deja capturar la pantalla a las apps con
+permiso, y normalmente lo pide con un diálogo. Ese diálogo no puede salir para una app en segundo
+plano como pashot, así que GNOME denegaría todas las capturas. Para evitarlo, pashot concede su
+propio permiso al instalarse (y lo comprueba cada vez que arranca, por si se hubiera borrado).
+Solo afecta a pashot; puedes retirarlo cuando quieras (ver *Solución de problemas*).
+
+`pashot setup` se puede repetir las veces que quieras: actualiza lo existente sin duplicar nada.
 
 ## Uso
 
@@ -100,7 +115,7 @@ Cualquiera de estas opciones:
 ```sh
 # Con pashot (formato de GNOME)
 pashot setup --hotkey '<Control><Shift>s'
-pashot setup --hotkey 'Print'            # Impr Pant (pregunta antes de quitárselo a GNOME)
+pashot setup --hotkey 'Print'            # Impr Pant (si GNOME lo usa, ver «El atajo no hace nada»)
 ```
 
 - **Desde Ajustes**: *Ajustes → Teclado → Ver y personalizar atajos → Atajos personalizados →
@@ -134,10 +149,12 @@ consultarlo con `sqlite3 ~/.local/share/pashot/pashot.db 'select id, path, monit
 ### «No se pudo capturar la pantalla: GNOME ha denegado la captura» / «Portal request didn't succeed»
 
 pashot no tiene permiso de captura. GNOME intenta preguntarte con un diálogo, pero no puede
-mostrarlo porque pashot corre en segundo plano, así que deniega la captura. Concédelo:
+mostrarlo porque pashot corre en segundo plano, así que deniega la captura. pashot se concede el
+permiso al arrancar, así que normalmente basta con reiniciar el servicio o repetir la
+configuración:
 
 ```sh
-pashot setup --allow-screenshots
+pkill pashot; pashot &      # o bien: pashot setup
 ```
 
 Comprobar el permiso:
@@ -149,7 +166,8 @@ gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
 # Debe aparecer 'io.github.LuisLuna810.pashot': ['yes']
 ```
 
-Retirarlo:
+Retirarlo (pashot volverá a concedérselo la próxima vez que arranque, así que desinstálalo si no
+quieres que lo tenga):
 
 ```sh
 gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
@@ -164,8 +182,9 @@ gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
 2. **¿Funciona a mano?** Ejecuta `pashot capture`. Si eso abre la captura, el problema es el atajo.
 3. **¿Otro programa usa el mismo atajo?** Si otro atajo personalizado (p. ej. Flameshot) o uno de
    GNOME usa la misma combinación, solo funciona uno. Revisa *Ajustes → Teclado → Atajos*.
-4. **`Impr Pant`** lo usa la captura propia de GNOME: `pashot setup --hotkey Print` pregunta antes de
-   quitárselo. Para devolvérselo: `gsettings reset org.gnome.shell.keybindings show-screenshot-ui`.
+4. **`Impr Pant`** lo usa la captura propia de GNOME. Ejecutado en una terminal,
+   `pashot setup --hotkey Print` pregunta antes de quitárselo. Para devolvérselo:
+   `gsettings reset org.gnome.shell.keybindings show-screenshot-ui`.
 
 ### Venía de Flameshot
 
@@ -194,7 +213,8 @@ gráfico de AMD y son inofensivos.
 
 ### La compilación falla con «gtk4 was not found» o «libadwaita-1 not found»
 
-Faltan las cabeceras: `sudo apt install libgtk-4-dev libadwaita-1-dev` (ver Instalación).
+Faltan las cabeceras: `sudo apt install pkg-config libgtk-4-dev libadwaita-1-dev` (ver Instalación).
+`install.sh` lo comprueba antes de compilar y dice qué falta.
 
 ### ¿X11, KDE u otros escritorios?
 
@@ -209,6 +229,9 @@ pkill pashot
 cargo uninstall pashot
 rm ~/.local/share/applications/io.github.LuisLuna810.pashot.desktop \
    ~/.config/autostart/io.github.LuisLuna810.pashot.desktop
+gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
+  --object-path /org/freedesktop/impl/portal/PermissionStore \
+  --method org.freedesktop.impl.portal.PermissionStore.DeletePermission screenshot screenshot io.github.LuisLuna810.pashot
 # Quita el atajo en Ajustes → Teclado → Atajos personalizados → Pashot
 # Opcional: tus capturas e historial
 rm -r ~/Imágenes/Pashot ~/.local/share/pashot ~/.cache/pashot

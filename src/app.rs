@@ -32,6 +32,13 @@ impl Services {
         let db = Db::open(&crate::paths::data_dir()?.join(format!("{BIN_NAME}.db")))?;
         let root = crate::paths::captures_root()?;
         let thumbs = crate::paths::cache_dir()?.join("thumbs");
+        // Autoconfiguración: el lanzador (para que el portal reconozca el ID) y el permiso de
+        // captura, así funciona aunque nunca se haya ejecutado `pashot setup`.
+        match crate::setup::ensure_launcher() {
+            Ok(true) => tracing::info!("lanzador creado"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("no se pudo crear el lanzador: {e:#}"),
+        }
         rt.block_on(async {
             match tokio::time::timeout(Duration::from_secs(2), portal::register_host_app()).await {
                 Ok(Ok(())) => tracing::info!("registrado en el portal como {APP_ID}"),
@@ -39,6 +46,11 @@ impl Services {
                 Err(_) => tracing::warn!("el registro en el portal no respondió"),
             }
         });
+        match crate::setup::ensure_screenshot_permission() {
+            Ok(true) => tracing::info!("permiso de captura de pantalla concedido a {APP_ID}"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("no se pudo conceder el permiso de captura: {e:#}"),
+        }
         Ok(Services { db, root, thumbs, rt })
     }
 }
@@ -158,7 +170,7 @@ pub fn explain_capture_error(err: &str) -> String {
     if err.contains("didn't succeed") || err.contains("Cancelled") {
         format!(
             "GNOME ha denegado la captura: {APP_NAME} no tiene permiso de captura de pantalla. \
-             Ejecuta en una terminal: pashot setup --allow-screenshots"
+             Ejecuta en una terminal: pashot setup"
         )
     } else {
         err.to_string()
@@ -172,7 +184,7 @@ mod tests {
     #[test]
     fn denied_portal_suggests_permission_command() {
         let msg = explain_capture_error("Portal request didn't succeed with no information");
-        assert!(msg.contains("pashot setup --allow-screenshots"), "{msg}");
+        assert!(msg.contains("pashot setup"), "{msg}");
     }
 
     #[test]

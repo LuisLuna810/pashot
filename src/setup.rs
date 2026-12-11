@@ -94,14 +94,48 @@ fn ask_yes_no(question: &str) -> bool {
     std::io::stdin().read_line(&mut line).is_ok() && matches!(line.trim().to_lowercase().as_str(), "s" | "si" | "sí" | "y" | "yes")
 }
 
+/// ¿Dice la salida de `PermissionStore.Lookup` que `app_id` tiene permiso de captura?
+pub fn permission_granted(lookup_output: &str, app_id: &str) -> bool {
+    lookup_output.contains(&format!("'{app_id}': ['yes']"))
+}
+
 /// ¿Tiene ya la app permiso de captura en el almacén de permisos del portal?
 fn has_screenshot_permission() -> bool {
     let out = std::process::Command::new("gdbus")
         .args(["call", "--session", "--dest", PERMISSION_STORE, "--object-path", PERMISSION_STORE_PATH,
                "--method", &format!("{PERMISSION_STORE}.Lookup"), "screenshot", "screenshot"])
         .output();
-    matches!(out, Ok(o) if o.status.success()
-        && String::from_utf8_lossy(&o.stdout).contains(&format!("'{APP_ID}': ['yes']")))
+    matches!(out, Ok(o) if o.status.success() && permission_granted(&String::from_utf8_lossy(&o.stdout), APP_ID))
+}
+
+fn launcher_path() -> anyhow::Result<std::path::PathBuf> {
+    let dirs = directories::BaseDirs::new().ok_or_else(|| anyhow::anyhow!("sin directorio personal"))?;
+    Ok(dirs.data_dir().join(format!("applications/{APP_ID}.desktop")))
+}
+
+/// Crea el lanzador si falta. El portal lo necesita para reconocer el ID de la app.
+/// Devuelve `true` si lo ha creado ahora.
+pub fn ensure_launcher() -> anyhow::Result<bool> {
+    let path = launcher_path()?;
+    let exe = std::env::current_exe()?;
+    let wanted = desktop_entry(&exe);
+    if std::fs::read_to_string(&path).is_ok_and(|current| current == wanted) {
+        return Ok(false);
+    }
+    write_file(&path, &wanted)?;
+    Ok(true)
+}
+
+/// Concede el permiso de captura del portal si falta. Sin él, GNOME intenta preguntar con un
+/// diálogo que no puede mostrar (pashot corre en segundo plano) y deniega todas las capturas.
+/// Devuelve `true` si lo ha concedido ahora.
+pub fn ensure_screenshot_permission() -> anyhow::Result<bool> {
+    if has_screenshot_permission() {
+        return Ok(false);
+    }
+    let out = std::process::Command::new("gdbus").args(grant_permission_args(APP_ID)).output()?;
+    anyhow::ensure!(out.status.success(), "no se pudo guardar el permiso: {}", String::from_utf8_lossy(&out.stderr).trim());
+    Ok(true)
 }
 
 /// Quita lanzadores y atajo de la versión anterior ("capturador").
@@ -129,11 +163,11 @@ fn remove_legacy(dirs: &directories::BaseDirs) {
 }
 
 /// Instala lanzador y autoarranque, registra el atajo de GNOME y, si se acepta, el permiso de captura.
-pub fn run(hotkey: &str, allow_screenshots: bool) -> anyhow::Result<()> {
+pub fn run(hotkey: &str) -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;
     let dirs = directories::BaseDirs::new().ok_or_else(|| anyhow::anyhow!("sin directorio personal"))?;
     println!("Instalando {APP_NAME} ({})", exe.display());
-    write_file(&dirs.data_dir().join(format!("applications/{APP_ID}.desktop")), &desktop_entry(&exe))?;
+    ensure_launcher()?;
     write_file(&dirs.config_dir().join(format!("autostart/{APP_ID}.desktop")), &autostart_entry(&exe))?;
     remove_legacy(&dirs);
 
@@ -173,19 +207,10 @@ pub fn run(hotkey: &str, allow_screenshots: bool) -> anyhow::Result<()> {
         }
     }
 
-    // Permiso de captura: sin él, GNOME intenta preguntar con un diálogo que no puede mostrar
-    // (la app corre en segundo plano) y deniega la captura.
-    if has_screenshot_permission() {
-        println!("Permiso de captura de pantalla: ya concedido.");
-    } else if allow_screenshots
-        || ask_yes_no(&format!("¿Permitir que {APP_NAME} haga capturas de pantalla sin preguntar? (necesario)"))
-    {
-        let out = std::process::Command::new("gdbus").args(grant_permission_args(APP_ID)).output()?;
-        anyhow::ensure!(out.status.success(), "no se pudo guardar el permiso: {}", String::from_utf8_lossy(&out.stderr).trim());
-        println!("Permiso de captura de pantalla concedido.");
-    } else {
-        println!("Falta el permiso de captura de pantalla; sin él GNOME denegará las capturas.");
-        println!("Concédelo con: {BIN_NAME} setup --allow-screenshots");
+    match ensure_screenshot_permission() {
+        Ok(true) => println!("Permiso de captura de pantalla concedido."),
+        Ok(false) => println!("Permiso de captura de pantalla: ya concedido."),
+        Err(e) => println!("No se pudo conceder el permiso de captura: {e:#}"),
     }
 
     println!("Para arrancar el servicio sin cerrar sesión: {} &", exe.display());
@@ -215,6 +240,18 @@ mod tests {
         assert_eq!(remove_from_keybinding_list(&format!("['{other}', '{old}']"), old), format!("['{other}']"));
         assert_eq!(remove_from_keybinding_list(&format!("['{old}']"), old), "@as []");
         assert_eq!(remove_from_keybinding_list(&format!("['{other}']"), old), format!("['{other}']"));
+    }
+
+    #[test]
+    fn parses_permission_lookup() {
+        let id = "io.github.LuisLuna810.pashot";
+        let granted = "({'': ['yes'], 'io.github.LuisLuna810.pashot': ['yes']}, <byte 0x00>)";
+        let denied = "({'io.github.LuisLuna810.pashot': ['no']}, <byte 0x00>)";
+        let other = "({'': ['yes'], 'io.github.capturador': ['yes']}, <byte 0x00>)";
+        assert!(permission_granted(granted, id));
+        assert!(!permission_granted(denied, id));
+        assert!(!permission_granted(other, id));
+        assert!(!permission_granted("", id));
     }
 
     #[test]

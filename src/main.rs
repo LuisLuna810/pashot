@@ -35,8 +35,8 @@ pub enum Cmd {
         /// Atajo en formato de GNOME, p. ej. "Print" o "<Control><Shift>s".
         #[arg(long, default_value = "Print")]
         hotkey: String,
-        /// Concede sin preguntar el permiso de captura de pantalla del portal de GNOME.
-        #[arg(long)]
+        /// Obsoleta: el permiso de captura ya se concede siempre. Se acepta por compatibilidad.
+        #[arg(long, hide = true)]
         allow_screenshots: bool,
     },
 }
@@ -44,8 +44,8 @@ pub enum Cmd {
 fn main() {
     tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
     let cmd = Cli::parse().cmd.unwrap_or(Cmd::Daemon);
-    if let Cmd::Setup { hotkey, allow_screenshots } = &cmd {
-        if let Err(e) = setup::run(hotkey, *allow_screenshots) {
+    if let Cmd::Setup { hotkey, .. } = &cmd {
+        if let Err(e) = setup::run(hotkey) {
             eprintln!("error: {e:#}");
             std::process::exit(1);
         }
