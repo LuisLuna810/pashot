@@ -18,3 +18,29 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Pruebas de pashot-core
         run: cargo test -p pashot-core --release
+
+  egui:
+    name: App egui (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: pashot-windows
+            binary: target/release/pashot.exe
+          - os: macos-latest
+            artifact: pashot-macos
+            binary: target/release/pashot
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Pruebas
+        run: cargo test -p pashot-egui --release
+      - name: Compilar
+        run: cargo build -p pashot-egui --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.binary }}

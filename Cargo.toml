@@ -1,5 +1,7 @@
 [workspace]
-members = ["crates/pashot-core", "crates/pashot-gtk"]
+members = ["crates/pashot-core", "crates/pashot-gtk", "crates/pashot-egui"]
+# En Linux se compila la app GTK; la de egui (Windows/macOS) se pide con -p pashot-egui.
+default-members = ["crates/pashot-core", "crates/pashot-gtk"]
 resolver = "3"
 
 [profile.release]
