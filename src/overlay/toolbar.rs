@@ -17,6 +17,14 @@ pub enum ToolbarAction {
     Copy,
     Save,
     Close,
+    Delete,
+}
+
+/// Dónde se usa la barra: superposición de captura (flotante, oscura) o Editor de la interfaz.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarMode {
+    Overlay,
+    Editor,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -59,6 +67,32 @@ const ACTIONS: [(ToolbarAction, &str, &str); 5] = [
     (ToolbarAction::Copy, "edit-copy-symbolic", "Copiar y cerrar (Enter)"),
     (ToolbarAction::Close, "window-close-symbolic", "Cancelar (Esc)"),
 ];
+
+const EDITOR_HISTORY_ACTIONS: [(ToolbarAction, &str, &str); 2] = [
+    (ToolbarAction::Undo, "edit-undo-symbolic", "Deshacer (Ctrl+Z)"),
+    (ToolbarAction::Redo, "edit-redo-symbolic", "Rehacer (Ctrl+Shift+Z)"),
+];
+
+const EDITOR_MAIN_ACTIONS: [(ToolbarAction, &str, &str); 3] = [
+    (ToolbarAction::Copy, "edit-copy-symbolic", "Copiar (Ctrl+C)"),
+    (ToolbarAction::Save, "document-save-symbolic", "Guardar (Ctrl+S)"),
+    (ToolbarAction::Delete, "user-trash-symbolic", "Borrar captura"),
+];
+
+fn action_box(actions: &[(ToolbarAction, &str, &str)], cb: &Rc<dyn Fn(ToolbarAction)>) -> gtk::Box {
+    let bx = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    for &(action, icon, tip) in actions {
+        let b = gtk::Button::from_icon_name(icon);
+        b.set_tooltip_text(Some(tip));
+        b.set_focus_on_click(false);
+        b.set_focusable(false);
+        b.update_property(&[gtk::accessible::Property::Label(tip)]);
+        let cb = cb.clone();
+        b.connect_clicked(move |_| cb(action));
+        bx.append(&b);
+    }
+    bx
+}
 
 const CSS: &str = "
 .capt-toolbar { background-color: #242424; color: #f2f2f2; border-radius: 12px; padding: 4px;
@@ -213,6 +247,7 @@ fn toggle(tooltip: &str, child: &impl IsA<gtk::Widget>) -> gtk::ToggleButton {
 
 impl Toolbar {
     pub fn new(
+        mode: ToolbarMode,
         on_tool: impl Fn(Tool) + 'static,
         on_action: impl Fn(ToolbarAction) + 'static,
         on_style: impl Fn(StyleChange) + 'static,
@@ -223,9 +258,14 @@ impl Toolbar {
         let on_style = Rc::new(on_style);
 
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        root.add_css_class("capt-toolbar");
-        root.set_halign(gtk::Align::Start);
-        root.set_valign(gtk::Align::Start);
+        if mode == ToolbarMode::Overlay {
+            root.add_css_class("capt-toolbar");
+            root.set_halign(gtk::Align::Start);
+            root.set_valign(gtk::Align::Start);
+        } else {
+            root.add_css_class("toolbar");
+            root.add_css_class("capt-editor-toolbar");
+        }
 
         let handle = gtk::Image::from_icon_name("list-drag-handle-symbolic");
         handle.add_css_class("capt-handle");
@@ -255,18 +295,11 @@ impl Toolbar {
         }
 
         // Acciones
-        let actions_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        let on_action = Rc::new(on_action);
-        for (action, icon, tip) in ACTIONS {
-            let b = gtk::Button::from_icon_name(icon);
-            b.set_tooltip_text(Some(tip));
-            b.set_focus_on_click(false);
-            b.set_focusable(false);
-            b.update_property(&[gtk::accessible::Property::Label(tip)]);
-            let cb = on_action.clone();
-            b.connect_clicked(move |_| cb(action));
-            actions_box.append(&b);
-        }
+        let on_action: Rc<dyn Fn(ToolbarAction)> = Rc::new(on_action);
+        let actions_box = match mode {
+            ToolbarMode::Overlay => action_box(&ACTIONS, &on_action),
+            ToolbarMode::Editor => action_box(&EDITOR_HISTORY_ACTIONS, &on_action),
+        };
 
         // Propiedades
         let colors_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -336,12 +369,20 @@ impl Toolbar {
             font_buttons.push(b);
         }
 
+        if mode == ToolbarMode::Editor {
+            handle.set_visible(false);
+        }
         let groups = vec![tools_box, actions_box, colors_box, widths_box, fonts_box];
         let mut separators = Vec::new();
-        // Fila 1: herramientas | acciones. Fila 2: colores | grosor | letra.
+        // Superposición: fila 1 herramientas | acciones; fila 2 colores | grosor | letra.
+        // Editor: una sola fila con todo y, a la derecha, Copiar / Guardar / Borrar.
         let row1 = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         let row2 = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        for (row, idxs) in [(&row1, &[0usize, 1][..]), (&row2, &[2usize, 3, 4][..])] {
+        let layout: [(&gtk::Box, &[usize]); 2] = match mode {
+            ToolbarMode::Overlay => [(&row1, &[0, 1]), (&row2, &[2, 3, 4])],
+            ToolbarMode::Editor => [(&row1, &[0, 2, 3, 4, 1]), (&row2, &[])],
+        };
+        for (row, idxs) in layout {
             for (n, &i) in idxs.iter().enumerate() {
                 if n > 0 {
                     let sep = gtk::Separator::new(gtk::Orientation::Vertical);
@@ -352,7 +393,14 @@ impl Toolbar {
             }
         }
         root.append(&row1);
-        root.append(&row2);
+        if mode == ToolbarMode::Overlay {
+            root.append(&row2);
+        } else {
+            let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            spacer.set_hexpand(true);
+            row1.append(&spacer);
+            row1.append(&action_box(&EDITOR_MAIN_ACTIONS, &on_action));
+        }
         let mut groups = groups;
         groups.push(row1);
         groups.push(row2);

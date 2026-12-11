@@ -10,7 +10,7 @@ use libadwaita as adw;
 
 use super::keys::map_key;
 use super::state::{FinishAction, OverlayKey, OverlayState, Outcome};
-use super::toolbar::{StyleChange, Toolbar, ToolbarAction};
+use super::toolbar::{StyleChange, Toolbar, ToolbarAction, ToolbarMode};
 use super::view::{self, Frame};
 use crate::annotate::render;
 use crate::annotate::tools::{Key, Tool};
@@ -33,7 +33,6 @@ pub struct Session {
     toolbar_offset: Cell<(f64, f64)>,
     toolbar_drag_origin: Cell<(f64, f64)>,
     services: Rc<Services>,
-    prev_scheme: adw::ColorScheme,
     on_closed: RefCell<Option<Box<dyn FnOnce()>>>,
     closed: Cell<bool>,
 }
@@ -48,9 +47,6 @@ impl Session {
         started: Instant,
         on_closed: impl FnOnce() + 'static,
     ) -> anyhow::Result<Rc<Session>> {
-        let style = adw::StyleManager::default();
-        let prev_scheme = style.color_scheme();
-        style.set_color_scheme(adw::ColorScheme::ForceDark);
 
         let scales: Vec<f64> = shots.iter().map(|s| s.image.width() as f64 / s.logical.w.max(1.0)).collect();
         let surfaces = shots.iter().map(|s| render::surface_from_rgba(&s.image)).collect::<anyhow::Result<Vec<_>>>()?;
@@ -69,7 +65,6 @@ impl Session {
             toolbar_offset: Cell::new((0.0, 0.0)),
             toolbar_drag_origin: Cell::new((0.0, 0.0)),
             services,
-            prev_scheme,
             on_closed: RefCell::new(Some(Box::new(on_closed))),
             closed: Cell::new(false),
         });
@@ -187,6 +182,7 @@ impl Session {
     fn build_toolbar(self: &Rc<Self>) -> Toolbar {
         let (w1, w2, w3) = (Rc::downgrade(self), Rc::downgrade(self), Rc::downgrade(self));
         let toolbar = Toolbar::new(
+            ToolbarMode::Overlay,
             move |tool| {
                 with(&w1, |s| {
                     {
@@ -298,7 +294,7 @@ impl Session {
             ToolbarAction::Redo => self.on_key(OverlayKey::Tool(Key::Redo)),
             ToolbarAction::Copy => self.finish(FinishAction::CopyAndSave),
             ToolbarAction::Save => self.finish(FinishAction::SaveOnly),
-            ToolbarAction::Close => self.close(),
+            ToolbarAction::Close | ToolbarAction::Delete => self.close(),
         }
     }
 
@@ -437,7 +433,6 @@ impl Session {
         }
         self.areas.borrow_mut().clear();
         self.toolbars.borrow_mut().clear();
-        adw::StyleManager::default().set_color_scheme(self.prev_scheme);
         if let Some(cb) = self.on_closed.borrow_mut().take() {
             cb();
         }
