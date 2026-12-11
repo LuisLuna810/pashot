@@ -3,6 +3,7 @@ mod app;
 mod capture;
 mod config;
 mod db;
+mod editor_model;
 mod geometry;
 mod history_model;
 mod overlay;

@@ -49,19 +49,28 @@ pub fn save_capture(
 
     // La miniatura no es crítica: si falla, la captura sigue guardada.
     let thumb = thumbs.join(format!("{id}.png"));
-    let thumb_result = (|| -> anyhow::Result<()> {
-        std::fs::create_dir_all(thumbs)?;
-        let (w, h) = image.dimensions();
-        let k = THUMB_SIZE as f64 / w.max(h) as f64;
-        let (tw, th) = if k < 1.0 { (((w as f64) * k).round().max(1.0) as u32, ((h as f64) * k).round().max(1.0) as u32) } else { (w, h) };
-        image::imageops::thumbnail(&image, tw, th).save(&thumb)?;
-        db.set_thumb(id, &thumb)
-    })();
+    let thumb_result = write_thumbnail(&image, &thumb).and_then(|_| db.set_thumb(id, &thumb));
     if let Err(e) = thumb_result {
         tracing::warn!("no se pudo crear la miniatura de la captura {id}: {e:#}");
     }
 
     Ok(SavedCapture { id, final_png: paths.final_png, image })
+}
+
+/// Escribe la miniatura (lado mayor `THUMB_SIZE`, sin ampliar) creando la carpeta si falta.
+pub fn write_thumbnail(image: &image::RgbaImage, path: &Path) -> anyhow::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let (w, h) = image.dimensions();
+    let k = THUMB_SIZE as f64 / w.max(h) as f64;
+    let (tw, th) = if k < 1.0 {
+        (((w as f64) * k).round().max(1.0) as u32, ((h as f64) * k).round().max(1.0) as u32)
+    } else {
+        (w, h)
+    };
+    image::imageops::thumbnail(image, tw, th).save(path)?;
+    Ok(())
 }
 
 #[cfg(test)]
