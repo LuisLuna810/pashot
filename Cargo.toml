@@ -10,7 +10,10 @@ async-channel = "2.5.0"
 chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
 directories = "6"
+gtk4 = { version = "0.11", features = ["v4_14"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+libadwaita = { version = "0.9", features = ["v1_5"] }
+pangocairo = "0.22.9"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -25,3 +28,10 @@ tempfile = "3"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Poco espacio en disco: sin información de depuración en compilaciones de desarrollo.
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+debug = 0
