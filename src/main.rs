@@ -9,6 +9,7 @@ mod overlay;
 mod paths;
 mod save;
 mod setup;
+mod shortcuts;
 
 use clap::{Parser, Subcommand};
 
