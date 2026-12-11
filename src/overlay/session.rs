@@ -390,7 +390,23 @@ impl Session {
         let s = &self.services;
         let saved = crate::save::save_capture(&s.db, &s.root, &s.thumbs, original, doc, &self.shots[mon].connector, chrono::Local::now())?;
         tracing::info!("captura {} guardada en {}", saved.id, saved.final_png.display());
+        self.after_saved(saved.id);
         Ok(saved)
+    }
+
+    /// Tras guardar: refresca la interfaz si está abierta y, si así está configurado, abre la
+    /// captura en el Editor (en la siguiente vuelta del bucle, cuando la superposición ya se cerró).
+    fn after_saved(&self, id: i64) {
+        let app = self.windows.borrow().first().and_then(|w| w.application());
+        let open_editor = crate::config::Config::load().open_editor_after_capture;
+        glib::idle_add_local_once(move || {
+            crate::ui::window::refresh_if_open();
+            if open_editor {
+                if let Some(app) = app {
+                    app.activate_action("edit", Some(&id.to_variant()));
+                }
+            }
+        });
     }
 
     fn save_as(self: &Rc<Self>, mon: usize, original: image::RgbaImage, doc: crate::annotate::model::Document) {

@@ -17,7 +17,9 @@ monitor, y que con selecciones muy grandes la barra de herramientas queda fuera 
   tildes), pixelado y contador numerado; color, grosor y tamaño de letra; mover, borrar,
   deshacer/rehacer.
 - **Guardado automático** de cada captura: imagen final, original sin anotaciones y anotaciones en
-  JSON (para reeditarlas desde el historial, en desarrollo).
+  JSON, reeditables en cualquier momento.
+- **Interfaz con historial y editor** (atajo propio, `Shift+Super+H`): capturas agrupadas por día,
+  filtros y búsqueda, editor con las mismas herramientas y bandeja de recientes.
 - Copia al portapapeles, que **sigue disponible tras cerrar** la captura.
 - Ligera: un binario de ~5 MB que queda residente para abrir la captura al instante.
 
@@ -25,7 +27,8 @@ monitor, y que con selecciones muy grandes la barra de herramientas queda fuera 
 
 - GNOME (probado en GNOME 50) en sesión **Wayland**, con `xdg-desktop-portal` y
   `xdg-desktop-portal-gnome` (vienen con GNOME).
-- Para compilar: Rust estable (`rustup`), GTK ≥ 4.14 y libadwaita ≥ 1.5 con sus cabeceras.
+- Para compilar: Rust estable (`rustup`), GTK ≥ 4.14 y libadwaita ≥ 1.7 con sus cabeceras
+  (Debian 13, Ubuntu 25.04, Fedora 42 o posteriores).
 
 ## Instalación
 
@@ -44,20 +47,23 @@ cd pashot
 ./install.sh
 ```
 
-Y listo: pulsa **`Shift+Super+S`**. No hace falta configurar nada más.
+Y listo: **`Shift+Super+S`** para capturar y **`Shift+Super+H`** para abrir la interfaz. No hace
+falta configurar nada más.
 
 `install.sh` compila e instala el binario en `~/.cargo/bin/pashot`, configura lanzador,
 arranque automático, atajo y permiso de captura, y arranca el servicio. Para usar otro atajo:
 
 ```sh
-PASHOT_HOTKEY='<Control><Shift>s' ./install.sh
+PASHOT_HOTKEY='<Control><Shift>s' PASHOT_HISTORY_HOTKEY='<Control><Shift>h' ./install.sh
 ```
+
+(También se pueden cambiar después desde los Ajustes de la interfaz.)
 
 ### Instalación manual
 
 ```sh
 cargo install --path .
-pashot setup --hotkey '<Shift><Super>s'
+pashot setup --hotkey '<Shift><Super>s' --history-hotkey '<Shift><Super>h'
 pashot &
 ```
 
@@ -65,9 +71,9 @@ pashot &
 
 | Qué | Dónde / cómo |
 |---|---|
-| Lanzador | `~/.local/share/applications/io.github.LuisLuna810.pashot.desktop` |
+| Lanzador | `~/.local/share/applications/io.github.LuisLuna810.pashot.desktop` (abre la interfaz; clic derecho → «Capturar») |
 | Arranque automático | `~/.config/autostart/io.github.LuisLuna810.pashot.desktop` |
-| Atajo de teclado | Atajo personalizado de GNOME que ejecuta `pashot capture` |
+| Atajos de teclado | Atajos personalizados de GNOME: `pashot capture` y `pashot history` |
 | Permiso de captura | Se guarda en el portal de GNOME que pashot puede capturar |
 
 **Sobre el permiso de captura.** En Wayland, GNOME solo deja capturar la pantalla a las apps con
@@ -108,18 +114,54 @@ Pulsa el atajo (o ejecuta `pashot capture`). Todos los monitores se congelan y s
 
 Sin selección, `Enter` / `Ctrl+S` capturan el **monitor entero** que está bajo el ratón.
 
+## La interfaz
+
+Ábrela con **`Shift+Super+H`**, con `pashot history` o desde el menú de aplicaciones («Pashot»).
+Tiene dos pestañas:
+
+**Historial** — tus capturas agrupadas por día («Hoy», «Ayer», «martes 9 de diciembre»…).
+
+- Filtros por fecha (Todas, Hoy, Ayer, 7 días, 30 días) y por monitor; búsqueda por nombre,
+  monitor o fecha (`11/12/2026`), sin importar mayúsculas ni tildes.
+- **Clic** en una captura → se abre en el Editor.
+- **Clic derecho** (o tecla Menú): Editar, Copiar imagen, Abrir con la aplicación predeterminada,
+  Mostrar en la carpeta, Borrar. Con una captura enfocada: `Supr` borra y `Ctrl+C` copia.
+- **Borrar se puede deshacer**: aparece «Captura eliminada · Deshacer» durante 5 segundos; los
+  ficheros se borran de verdad después.
+- Las capturas editadas muestran un lápiz.
+
+**Editor** — la captura con sus anotaciones, que puedes mover, borrar o ampliar con las mismas
+herramientas y teclas que al capturar.
+
+- **Guardar** (`Ctrl+S`) rehace la imagen final y la miniatura. El original sin anotaciones nunca
+  se modifica, así que siempre puedes volver a editar.
+- **Copiar** (`Ctrl+C`) copia la versión actual al portapapeles (aunque no la hayas guardado).
+- **Borrar** la captura (con deshacer).
+- Abajo, la **bandeja de recientes**: clic en una miniatura para saltar a esa captura.
+- Si tienes cambios sin guardar, la pestaña muestra «Editor •» y pashot pregunta antes de cambiar
+  de captura o cerrar.
+
+**Ajustes** (botón ⚙ o `Ctrl+,`):
+
+| Ajuste | Qué hace |
+|---|---|
+| Atajo de captura / de la interfaz | «Cambiar» y pulsa la nueva combinación (`Esc` cancela, `Retroceso` lo desactiva). Avisa si otra app o GNOME ya la usa y, si es de GNOME, ofrece quitársela (y devolvérsela cuando pashot deje de usarla). |
+| Abrir la interfaz tras capturar | Desactivado por defecto. Si lo activas, al terminar una captura se abre en el Editor. |
+| Carpeta de capturas | Muestra la ruta y la abre. |
+
 ## Cambiar el atajo de teclado
 
-Cualquiera de estas opciones:
+Lo más fácil: **Ajustes de la interfaz → Atajos de teclado → Cambiar**. También:
 
 ```sh
 # Con pashot (formato de GNOME)
 pashot setup --hotkey '<Control><Shift>s'
 pashot setup --hotkey 'Print'            # Impr Pant (si GNOME lo usa, ver «El atajo no hace nada»)
+pashot setup --history-hotkey '<Super>h' # atajo de la interfaz
 ```
 
 - **Desde Ajustes**: *Ajustes → Teclado → Ver y personalizar atajos → Atajos personalizados →
-  Pashot*.
+  Pashot / Pashot (interfaz)*.
 - **Desde la terminal**:
   ```sh
   gsettings set org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/pashot/ binding '<Shift><Super>s'
@@ -136,6 +178,7 @@ Formato: modificadores entre `< >` seguidos de la tecla, p. ej. `<Super>p`, `<Co
 | Original sin anotaciones | junto a la anterior, `….orig.png` |
 | Miniaturas | `~/.cache/pashot/thumbs/<id>.png` |
 | Historial (SQLite) | `~/.local/share/pashot/pashot.db` |
+| Configuración | `~/.config/pashot/config.toml` |
 | Binario | `~/.cargo/bin/pashot` |
 
 La carpeta de imágenes es la de tu sistema (`xdg-user-dir PICTURES`): `~/Imágenes` en español,
@@ -232,16 +275,16 @@ rm ~/.local/share/applications/io.github.LuisLuna810.pashot.desktop \
 gdbus call --session --dest org.freedesktop.impl.portal.PermissionStore \
   --object-path /org/freedesktop/impl/portal/PermissionStore \
   --method org.freedesktop.impl.portal.PermissionStore.DeletePermission screenshot screenshot io.github.LuisLuna810.pashot
-# Quita el atajo en Ajustes → Teclado → Atajos personalizados → Pashot
+# Quita los atajos en Ajustes → Teclado → Atajos personalizados → Pashot y Pashot (interfaz)
 # Opcional: tus capturas e historial
-rm -r ~/Imágenes/Pashot ~/.local/share/pashot ~/.cache/pashot
+rm -r ~/Imágenes/Pashot ~/.local/share/pashot ~/.cache/pashot ~/.config/pashot
 ```
 
 ## Hoja de ruta
 
 - [x] Fase 1 — captura multi-monitor, anotaciones, guardado automático e historial en disco.
-- [ ] Fase 2 — ventana de historial: cuadrícula, búsqueda, filtros por fecha y monitor, reeditar
-      anotaciones, borrar con deshacer.
+- [x] Fase 2 — interfaz: historial con filtros y búsqueda, editor con bandeja de recientes,
+      ajustes de atajos y «abrir tras capturar».
 - [ ] Fase 3 — filtro por aplicación (p. ej. capturas hechas en Chrome) mediante una pequeña
       extensión de GNOME Shell.
 
@@ -259,6 +302,8 @@ cargo run -- capture  # abre una captura con la versión de desarrollo
 | `src/annotate/` | Modelo de anotaciones, herramientas y dibujo con Cairo |
 | `src/geometry.rs` | Geometría y colocación de la barra |
 | `src/save.rs`, `src/db.rs` | Guardado de imágenes y miniaturas, historial SQLite |
-| `src/setup.rs` | `pashot setup` |
+| `src/ui/` | Interfaz: ventana, Historial, Editor, Ajustes |
+| `src/history_model.rs`, `src/editor_model.rs`, `src/shortcuts.rs`, `src/config.rs` | Lógica de la interfaz (sin GTK, con pruebas) |
+| `src/setup.rs` | `pashot setup`, atajos de GNOME, autoconfiguración |
 
 El diseño y el plan de implementación están en `docs/superpowers/`.
