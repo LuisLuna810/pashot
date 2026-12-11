@@ -1,3 +1,4 @@
+mod geometry;
 mod paths;
 
 use clap::{Parser, Subcommand};
