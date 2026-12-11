@@ -19,19 +19,9 @@ jobs:
       - name: Pruebas de pashot-core
         run: cargo test -p pashot-core --release
 
-  egui:
-    name: App egui (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            artifact: pashot-windows
-            binary: target/release/pashot.exe
-          - os: macos-latest
-            artifact: pashot-macos
-            binary: target/release/pashot
-    runs-on: ${{ matrix.os }}
+  windows:
+    name: Windows (instalador)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -40,7 +30,35 @@ jobs:
         run: cargo test -p pashot-egui --release
       - name: Compilar
         run: cargo build -p pashot-egui --release
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $env:PASHOT_VERSION = (Select-String -Path crates/pashot-egui/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup --no-progress -y }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc installer/windows/pashot.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.binary }}
+          name: pashot-windows
+          path: |
+            dist/pashot-setup.exe
+            target/release/pashot.exe
+
+  macos:
+    name: macOS (dmg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Pruebas
+        run: cargo test -p pashot-egui --release
+      - name: App y dmg
+        run: installer/macos/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pashot-macos
+          path: dist/pashot.dmg

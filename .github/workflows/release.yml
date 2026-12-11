@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compilar e instalador
+        shell: pwsh
+        run: |
+          cargo build -p pashot-egui --release
+          $env:PASHOT_VERSION = "${{ github.ref_name }}".TrimStart("v")
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup --no-progress -y }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\\Inno Setup 6\\ISCC.exe" }
+          & $iscc installer/windows/pashot.iss
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/pashot-setup.exe
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: App y dmg
+        run: PASHOT_VERSION="${GITHUB_REF_NAME#v}" installer/macos/build-app.sh
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/pashot.dmg

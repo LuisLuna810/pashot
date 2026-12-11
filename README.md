@@ -40,10 +40,34 @@ herramientas (que nunca se sale de la pantalla) y pulsas Enter.*
 
 ## Requisitos
 
-- GNOME en sesión **Wayland** (probado en GNOME 50).
-- Una distribución con **libadwaita ≥ 1.7**: Debian 13, Ubuntu 25.04, Fedora 42, Arch o posteriores.
+- **Linux**: GNOME en sesión **Wayland** (probado en GNOME 50), con libadwaita ≥ 1.7 (Debian 13,
+  Ubuntu 25.04, Fedora 42, Arch o posteriores).
+- **Windows** 10/11 y **macOS** 11 o posterior: sin requisitos, el instalador lo incluye todo.
 
 ## Instalación
+
+### Windows
+
+1. Descarga **`pashot-setup.exe`** de la [última versión](https://github.com/LuisLuna810/pashot/releases/latest).
+2. Ábrelo. Como el instalador no está firmado, Windows puede mostrar «Windows protegió su PC»:
+   pulsa **Más información → Ejecutar de todos modos**.
+3. Siguiente → Instalar. No necesita permisos de administrador.
+
+pashot queda en la bandeja del sistema (junto al reloj). **`Ctrl+Alt+S`** captura. Desde el icono
+de la bandeja: Capturar, Abrir carpeta de capturas, Iniciar con el sistema y Salir. Se desinstala
+desde *Configuración → Aplicaciones*.
+
+### macOS
+
+1. Descarga **`pashot.dmg`** de la [última versión](https://github.com/LuisLuna810/pashot/releases/latest)
+   y arrastra **pashot** a *Aplicaciones*.
+2. La primera vez, **clic derecho → Abrir** (la app no está firmada por Apple).
+3. Concede **Grabación de pantalla** cuando lo pida (*Ajustes del Sistema → Privacidad y
+   seguridad*) y vuelve a abrir pashot.
+
+pashot vive en la barra de menús. **`⌘+⇧+2`** captura.
+
+### Linux (GNOME)
 
 ```sh
 git clone https://github.com/LuisLuna810/pashot.git
