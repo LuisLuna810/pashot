@@ -33,8 +33,8 @@ impl EditorSession {
     }
 
     /// Rehace la imagen final y la miniatura, y guarda las anotaciones. El original no se toca.
-    pub fn save(&mut self, db: &Db, thumbs: &Path, now: DateTime<Local>) -> anyhow::Result<()> {
-        let image = self.current_image()?;
+    pub fn save(&mut self, db: &Db, thumbs: &Path, now: DateTime<Local>, flattener: &dyn crate::Flattener) -> anyhow::Result<()> {
+        let image = self.current_image(flattener)?;
         let tmp = self.row.path.with_extension("png.tmp");
         image::DynamicImage::ImageRgba8(image.clone())
             .save_with_format(&tmp, image::ImageFormat::Png)
@@ -60,8 +60,8 @@ impl EditorSession {
     }
 
     /// Imagen con las anotaciones actuales (aunque no estén guardadas), para copiar.
-    pub fn current_image(&self) -> anyhow::Result<image::RgbaImage> {
-        crate::annotate::render::flatten(&self.original, &self.doc)
+    pub fn current_image(&self, flattener: &dyn crate::Flattener) -> anyhow::Result<image::RgbaImage> {
+        flattener.flatten(&self.original, &self.doc)
     }
 }
 
@@ -179,14 +179,14 @@ mod tests {
         let img = image::RgbaImage::from_pixel(200, 100, image::Rgba([255, 255, 255, 255]));
         let mut doc = Document::default();
         doc.push(Annotation { shape: Shape::Rect { r: Rect { x: 10., y: 10., w: 50., h: 50. } }, style: Style::default() });
-        let s = save_capture(&db, dir.path(), &dir.path().join("t"), &img, &doc, "DP-1", now()).unwrap();
+        let s = save_capture(&db, dir.path(), &dir.path().join("t"), &img, &doc, "DP-1", now(), &crate::TestFlattener).unwrap();
         let mut ed = EditorSession::load(db.get(s.id).unwrap()).unwrap();
         assert_eq!(ed.doc.items, doc.items);
         assert!(!ed.is_dirty());
         ed.doc.push(Annotation { shape: Shape::Counter { at: (150., 50.), n: 1 }, style: Style::default() });
         assert!(ed.is_dirty());
         let orig_before = std::fs::read(&ed.row.original_path).unwrap();
-        ed.save(&db, &dir.path().join("t"), now()).unwrap();
+        ed.save(&db, &dir.path().join("t"), now(), &crate::TestFlattener).unwrap();
         assert!(!ed.is_dirty());
         assert_eq!(std::fs::read(&ed.row.original_path).unwrap(), orig_before);
         let row = db.get(s.id).unwrap();
@@ -194,7 +194,7 @@ mod tests {
         assert!(row.edited_at_ms.is_some());
         assert_eq!(ed.row.edited_at_ms, row.edited_at_ms);
         assert_ne!(image::open(&row.path).unwrap().to_rgba8().get_pixel(163, 50), &image::Rgba([255, 255, 255, 255]));
-        assert!(ed.current_image().unwrap().get_pixel(163, 50) != &image::Rgba([255, 255, 255, 255]));
+        assert!(ed.current_image(&crate::TestFlattener).unwrap().get_pixel(163, 50) != &image::Rgba([255, 255, 255, 255]));
     }
 
     #[test]
@@ -204,7 +204,7 @@ mod tests {
         let img = image::RgbaImage::new(50, 50);
         let mut doc = Document::default();
         doc.push(Annotation { shape: Shape::Counter { at: (5., 5.), n: 1 }, style: Style::default() });
-        let s = save_capture(&db, dir.path(), &dir.path().join("t"), &img, &doc, "DP-1", now()).unwrap();
+        let s = save_capture(&db, dir.path(), &dir.path().join("t"), &img, &doc, "DP-1", now(), &crate::TestFlattener).unwrap();
         let mut ed = EditorSession::load(db.get(s.id).unwrap()).unwrap();
         assert!(!ed.doc.undo());
         assert_eq!(ed.doc.items.len(), 1);

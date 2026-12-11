@@ -155,7 +155,7 @@ mod tests {
 
     fn saved_row(db: &Db, dir: &std::path::Path) -> CaptureRow {
         let img = image::RgbaImage::new(8, 8);
-        let s = crate::save::save_capture(db, dir, &dir.join("t"), &img, &Document::default(), "DP-1", Local::now()).unwrap();
+        let s = crate::save::save_capture(db, dir, &dir.join("t"), &img, &Document::default(), "DP-1", Local::now(), &crate::TestFlattener).unwrap();
         db.get(s.id).unwrap()
     }
 

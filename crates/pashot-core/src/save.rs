@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 
 use crate::annotate::model::Document;
-use crate::annotate::render::flatten;
 use crate::db::{Db, NewCapture};
 use crate::paths::capture_paths;
 
@@ -27,13 +26,14 @@ pub fn save_capture(
     doc: &Document,
     monitor: &str,
     now: chrono::DateTime<chrono::Local>,
+    flattener: &dyn crate::Flattener,
 ) -> anyhow::Result<SavedCapture> {
     let paths = capture_paths(root, now.naive_local());
     if let Some(dir) = paths.final_png.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("no se pudo crear {}", dir.display()))?;
     }
     original.save(&paths.original_png).with_context(|| format!("no se pudo guardar {}", paths.original_png.display()))?;
-    let image = flatten(original, doc)?;
+    let image = flattener.flatten(original, doc)?;
     image.save(&paths.final_png).with_context(|| format!("no se pudo guardar {}", paths.final_png.display()))?;
 
     let id = db.insert(&NewCapture {
@@ -91,7 +91,7 @@ mod tests {
         let img = image::RgbaImage::from_pixel(640, 320, image::Rgba([1, 2, 3, 255]));
         let mut doc = Document::default();
         doc.push(Annotation { shape: Shape::Rect { r: Rect { x: 1., y: 1., w: 20., h: 20. } }, style: Style::default() });
-        let s = save_capture(&db, &dir.path().join("caps"), &dir.path().join("thumbs"), &img, &doc, "DP-1", at()).unwrap();
+        let s = save_capture(&db, &dir.path().join("caps"), &dir.path().join("thumbs"), &img, &doc, "DP-1", at(), &crate::TestFlattener).unwrap();
         let row = db.get(s.id).unwrap();
         assert_eq!(row.path, s.final_png);
         assert!(row.path.exists() && row.original_path.exists());
@@ -110,8 +110,8 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let img = image::RgbaImage::new(10, 10);
         let doc = Document::default();
-        let a = save_capture(&db, dir.path(), &dir.path().join("t"), &img, &doc, "HDMI-1", at()).unwrap();
-        let b = save_capture(&db, dir.path(), &dir.path().join("t"), &img, &doc, "HDMI-1", at()).unwrap();
+        let a = save_capture(&db, dir.path(), &dir.path().join("t"), &img, &doc, "HDMI-1", at(), &crate::TestFlattener).unwrap();
+        let b = save_capture(&db, dir.path(), &dir.path().join("t"), &img, &doc, "HDMI-1", at(), &crate::TestFlattener).unwrap();
         assert_ne!(a.final_png, b.final_png);
         assert!(a.final_png.exists() && b.final_png.exists());
         assert_ne!(a.id, b.id);
