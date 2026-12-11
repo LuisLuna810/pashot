@@ -178,10 +178,11 @@ impl Db {
     }
 
     pub fn update_after_edit(&self, id: i64, annotations: &str, edited_at_ms: i64) -> anyhow::Result<()> {
-        self.0.execute(
+        let changed = self.0.execute(
             "UPDATE captures SET annotations = ?1, edited_at = ?2 WHERE id = ?3",
             rusqlite::params![annotations, edited_at_ms, id],
         )?;
+        anyhow::ensure!(changed == 1, "la captura {id} ya no está en el historial");
         Ok(())
     }
 
@@ -276,6 +277,12 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         insert_at(&db, 1, "DP-1");
         assert_eq!(db.list(&HistoryFilter::default(), noon(2026, 12, 11)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn update_missing_row_is_error() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(db.update_after_edit(42, "{}", 1).is_err());
     }
 
     #[test]

@@ -17,6 +17,27 @@ const PERMISSION_STORE: &str = "org.freedesktop.impl.portal.PermissionStore";
 const PERMISSION_STORE_PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
 
 /// Lanzador (también da al portal el ID de aplicación para recordar el permiso de captura).
+/// Ruta del ejecutable sin el sufijo " (deleted)" que pone Linux si se reinstaló mientras corría.
+pub fn clean_exe_path(p: &Path) -> std::path::PathBuf {
+    let s = p.to_string_lossy();
+    std::path::PathBuf::from(s.strip_suffix(" (deleted)").unwrap_or(&s))
+}
+
+/// Ruta del ejecutable de pashot, válida aunque se haya reinstalado mientras el servicio corre.
+pub fn exe() -> anyhow::Result<std::path::PathBuf> {
+    Ok(clean_exe_path(&std::env::current_exe()?))
+}
+
+/// Orden para un atajo de GNOME: ruta (entre comillas si hace falta) + subcomando.
+pub fn command_for(exe: &Path, sub: &str) -> String {
+    let path = exe.to_string_lossy();
+    if path.chars().any(|c| c.is_whitespace() || "'\"\\$`".contains(c)) {
+        format!("'{}' {sub}", path.replace('\'', "'\\''"))
+    } else {
+        format!("{path} {sub}")
+    }
+}
+
 /// Lanzador: abre la interfaz; la acción "Capturar" hace una captura.
 pub fn desktop_entry(exec: &Path) -> String {
     let exe = exec.display();
@@ -110,8 +131,8 @@ pub fn ensure_history_shortcut() -> anyhow::Result<bool> {
         tracing::warn!("{DEFAULT_HISTORY_HOTKEY} ya está en uso ({}); el atajo de la interfaz queda desactivado", conflicts[0].name);
         ""
     };
-    let exe = std::env::current_exe()?;
-    set_custom_binding(HISTORY_KEYBINDING_PATH, &format!("{APP_NAME} (interfaz)"), &format!("{} history", exe.display()), binding)?;
+    let exe = exe()?;
+    set_custom_binding(HISTORY_KEYBINDING_PATH, &format!("{APP_NAME} (interfaz)"), &command_for(&exe, "history"), binding)?;
     Ok(true)
 }
 
@@ -189,7 +210,7 @@ fn launcher_path() -> anyhow::Result<std::path::PathBuf> {
 /// Devuelve `true` si lo ha creado ahora.
 pub fn ensure_launcher() -> anyhow::Result<bool> {
     let path = launcher_path()?;
-    let exe = std::env::current_exe()?;
+    let exe = exe()?;
     let wanted = desktop_entry(&exe);
     if std::fs::read_to_string(&path).is_ok_and(|current| current == wanted) {
         return Ok(false);
@@ -236,7 +257,7 @@ fn remove_legacy(dirs: &directories::BaseDirs) {
 
 /// Instala lanzador y autoarranque, registra el atajo de GNOME y, si se acepta, el permiso de captura.
 pub fn run(hotkey: &str, history_hotkey: &str) -> anyhow::Result<()> {
-    let exe = std::env::current_exe()?;
+    let exe = exe()?;
     let dirs = directories::BaseDirs::new().ok_or_else(|| anyhow::anyhow!("sin directorio personal"))?;
     println!("Instalando {APP_NAME} ({})", exe.display());
     ensure_launcher()?;
@@ -259,11 +280,11 @@ pub fn run(hotkey: &str, history_hotkey: &str) -> anyhow::Result<()> {
         }
     }
 
-    let result = set_custom_binding(KEYBINDING_PATH, APP_NAME, &format!("{} capture", exe.display()), hotkey).and_then(|_| {
+    let result = set_custom_binding(KEYBINDING_PATH, APP_NAME, &command_for(&exe, "capture"), hotkey).and_then(|_| {
         set_custom_binding(
             HISTORY_KEYBINDING_PATH,
             &format!("{APP_NAME} (interfaz)"),
-            &format!("{} history", exe.display()),
+            &command_for(&exe, "history"),
             history_hotkey,
         )
     });
@@ -303,6 +324,14 @@ mod tests {
         let a = autostart_entry(e);
         assert!(a.contains("Exec=/home/u/.cargo/bin/pashot\n"));
         assert!(a.contains("X-GNOME-Autostart-enabled=true"));
+    }
+
+    #[test]
+    fn exe_path_survives_reinstall_and_spaces() {
+        assert_eq!(clean_exe_path(Path::new("/h/.cargo/bin/pashot (deleted)")), Path::new("/h/.cargo/bin/pashot"));
+        assert_eq!(clean_exe_path(Path::new("/h/.cargo/bin/pashot")), Path::new("/h/.cargo/bin/pashot"));
+        assert_eq!(command_for(Path::new("/h/.cargo/bin/pashot"), "capture"), "/h/.cargo/bin/pashot capture");
+        assert_eq!(command_for(Path::new("/h/mis apps/pashot"), "history"), "'/h/mis apps/pashot' history");
     }
 
     #[test]

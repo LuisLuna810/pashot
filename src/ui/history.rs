@@ -271,8 +271,12 @@ impl HistoryView {
             pencil.add_css_class("dim-label");
             caption.append(&pencil);
         }
+        // El tamaño natural de un Picture es el de la imagen (320 px): se limita a 160 de ancho
+        // para que las celdas no reserven el doble de espacio.
+        let clamp = adw::Clamp::builder().maximum_size(160).tightening_threshold(160).child(&picture).build();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        content.append(&picture);
+        content.set_size_request(168, -1);
+        content.append(&clamp);
         content.append(&caption);
 
         let button = gtk::Button::new();
@@ -290,16 +294,18 @@ impl HistoryView {
         // Menú contextual: clic derecho o tecla Menú.
         let click = gtk::GestureClick::new();
         click.set_button(gdk::BUTTON_SECONDARY);
-        let b = button.clone();
+        // El botón se obtiene del controlador: capturarlo formaría un ciclo y la celda no se liberaría.
         click.connect_pressed(move |g, _, x, y| {
             g.set_state(gtk::EventSequenceState::Claimed);
-            show_menu(&b, id, Some((x, y)));
+            if let Some(b) = g.widget().and_downcast::<gtk::Button>() {
+                show_menu(&b, id, Some((x, y)));
+            }
         });
         button.add_controller(click);
 
         let keys = gtk::EventControllerKey::new();
-        let (w, b) = (Rc::downgrade(self), button.clone());
-        keys.connect_key_pressed(move |_, key, _, mods| {
+        let w = Rc::downgrade(self);
+        keys.connect_key_pressed(move |c, key, _, mods| {
             let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
             match key {
                 gdk::Key::Delete | gdk::Key::KP_Delete => {
@@ -307,7 +313,9 @@ impl HistoryView {
                     glib::Propagation::Stop
                 }
                 gdk::Key::Menu => {
-                    show_menu(&b, id, None);
+                    if let Some(b) = c.widget().and_downcast::<gtk::Button>() {
+                        show_menu(&b, id, None);
+                    }
                     glib::Propagation::Stop
                 }
                 k if ctrl && k.to_lower() == gdk::Key::c => {

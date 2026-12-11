@@ -38,9 +38,10 @@ pub fn ask(parent: &impl IsA<gtk::Widget>, title: &str, on_done: impl Fn(Option<
     let on_done = Rc::new(on_done);
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let d = dialog.clone();
     let done = on_done.clone();
-    keys.connect_key_pressed(move |_, key, _, mods| {
+    keys.connect_key_pressed(move |c, key, _, mods| {
+        // El diálogo se obtiene del controlador (capturarlo formaría un ciclo y no se liberaría).
+        let Some(d) = c.widget().and_downcast::<adw::Dialog>() else { return glib::Propagation::Proceed };
         let mods = mods & (gdk::ModifierType::SHIFT_MASK
             | gdk::ModifierType::CONTROL_MASK
             | gdk::ModifierType::ALT_MASK

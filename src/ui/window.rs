@@ -112,7 +112,8 @@ impl MainWindow {
             },
         );
         win.stack.add_titled_with_icon(&history.root, Some("history"), "Historial", "view-grid-symbolic");
-        let (w1, w2, w3, w4) = (Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win));
+        let (w1, w2, w3, w4, w5) =
+            (Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win));
         let editor = EditorView::new(
             services,
             EditorCallbacks {
@@ -120,6 +121,7 @@ impl MainWindow {
                 toast: Box::new(move |msg| with(&w2, |w| w.toast(msg))),
                 dirty_changed: Box::new(move |dirty| with(&w3, |w| w.set_editor_dirty(dirty))),
                 saved: Box::new(move || with(&w4, |w| w.refresh_history())),
+                is_hidden: Box::new(move |id| w5.upgrade().is_some_and(|w| w.pending.borrow().is_pending(id))),
             },
         );
         win.stack.add_titled_with_icon(&editor.root, Some("editor"), "Editor", "document-edit-symbolic");
@@ -231,7 +233,7 @@ impl MainWindow {
         if let Some(h) = self.history.borrow().as_ref() {
             h.hidden.borrow_mut().insert(id);
         }
-        self.refresh_history();
+        self.refresh_history(); // también rehace la bandeja, que ya no muestra esta captura
 
         let toast = adw::Toast::builder().title("Captura eliminada").button_label("Deshacer").timeout(5).build();
         let w = Rc::downgrade(self);
@@ -256,12 +258,18 @@ impl MainWindow {
         if !self.pending.borrow().is_pending(id) {
             return; // deshecho
         }
-        if let Err(e) = self.pending.borrow_mut().commit(&self.services.db, id) {
-            self.toast(&format!("No se pudo borrar: {e:#}"));
+        let result = self.pending.borrow_mut().commit(&self.services.db, id);
+        let editor = self.editor.borrow().clone();
+        if let Some(ed) = editor.filter(|e| e.shows(id)) {
+            ed.clear();
         }
         if let Some(h) = self.history.borrow().as_ref() {
             h.hidden.borrow_mut().remove(&id);
         }
+        if let Err(e) = result {
+            self.toast(&format!("No se pudo borrar: {e:#}"));
+        }
+        self.refresh_history();
     }
 
     fn on_close(&self) {

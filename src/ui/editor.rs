@@ -25,6 +25,8 @@ pub struct EditorCallbacks {
     pub toast: Box<dyn Fn(&str)>,
     pub dirty_changed: Box<dyn Fn(bool)>,
     pub saved: Box<dyn Fn()>,
+    /// Capturas con borrado pendiente (no se muestran en la bandeja).
+    pub is_hidden: Box<dyn Fn(i64) -> bool>,
 }
 
 pub struct EditorView {
@@ -659,7 +661,8 @@ impl EditorView {
             self.tray.remove(&child);
         }
         let current = self.current_id();
-        for row in self.services.db.recent(TRAY_SIZE).unwrap_or_default() {
+        let rows = self.services.db.recent(TRAY_SIZE + 8).unwrap_or_default();
+        for row in rows.into_iter().filter(|r| !(self.callbacks.is_hidden)(r.id)).take(TRAY_SIZE) {
             let picture = gtk::Picture::new();
             picture.set_size_request(96, 60);
             picture.set_content_fit(gtk::ContentFit::Contain);

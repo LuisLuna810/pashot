@@ -109,9 +109,11 @@ fn shortcut_row(dialog: &adw::PreferencesDialog, sc: Shortcut) -> adw::ActionRow
     refresh();
     let change = gtk::Button::with_label("Cambiar");
     change.set_valign(gtk::Align::Center);
-    let d = dialog.clone();
+    // Referencia débil: el botón vive dentro del diálogo (una fuerte formaría un ciclo).
+    let weak = dialog.downgrade();
     let refresh = Rc::new(refresh);
     change.connect_clicked(move |_| {
+        let Some(d) = weak.upgrade() else { return };
         let (d2, refresh) = (d.clone(), refresh.clone());
         shortcut_dialog::ask(&d, sc.title, move |choice| {
             if let Some(accel) = choice {
@@ -140,8 +142,8 @@ fn apply(parent: &adw::PreferencesDialog, sc: Shortcut, accel: String, done: Rc<
                 tracing::warn!("no se pudo quitar {} a GNOME: {e:#}", b.key);
             }
         }
-        let command = match std::env::current_exe() {
-            Ok(exe) => format!("{} {}", exe.display(), sc.subcommand),
+        let command = match crate::setup::exe() {
+            Ok(exe) => crate::setup::command_for(&exe, sc.subcommand),
             Err(_) => format!("{} {}", crate::BIN_NAME, sc.subcommand),
         };
         if let Err(e) = crate::setup::set_custom_binding(sc.path, &sc.gnome_name(), &command, &accel) {
