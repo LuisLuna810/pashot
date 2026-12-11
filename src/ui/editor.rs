@@ -12,7 +12,7 @@ use crate::annotate::render;
 use crate::annotate::tools::{Key, KeyResult, Tool, ToolState};
 use crate::app::Services;
 use crate::db::CaptureRow;
-use crate::editor_model::{EditorSession, fit, widget_to_image};
+use crate::editor_model::{EditorSession, View, widget_to_image};
 use crate::overlay::keys::map_key;
 use crate::overlay::state::OverlayKey;
 use crate::overlay::toolbar::{StyleChange, Toolbar, ToolbarAction, ToolbarMode};
@@ -32,7 +32,10 @@ pub struct EditorView {
     services: Rc<Services>,
     canvas: gtk::DrawingArea,
     footer: gtk::Label,
+    zoom_label: gtk::Label,
     tray: gtk::Box,
+    view: RefCell<View>,
+    pointer_at: Cell<(f64, f64)>,
     toolbar: Toolbar,
     session: RefCell<Option<EditorSession>>,
     surface: RefCell<Option<cairo::ImageSurface>>,
@@ -75,11 +78,38 @@ impl EditorView {
         canvas.set_cursor_from_name(Some("crosshair"));
         let footer = gtk::Label::new(None);
         footer.set_xalign(0.0);
+        footer.set_hexpand(true);
         footer.add_css_class("dim-label");
         footer.add_css_class("caption");
-        footer.set_margin_start(12);
-        footer.set_margin_top(4);
-        footer.set_margin_bottom(4);
+        let zoom_label = gtk::Label::new(Some("100 %"));
+        zoom_label.set_width_chars(6);
+        zoom_label.add_css_class("caption");
+        zoom_label.add_css_class("numeric");
+        let footer_bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        footer_bar.set_margin_start(12);
+        footer_bar.set_margin_end(8);
+        footer_bar.set_margin_top(2);
+        footer_bar.set_margin_bottom(2);
+        footer_bar.append(&footer);
+        let zoom_button = |icon: &str, tip: &str| {
+            let b = gtk::Button::from_icon_name(icon);
+            b.add_css_class("flat");
+            b.set_tooltip_text(Some(tip));
+            b.set_focusable(false);
+            b.update_property(&[gtk::accessible::Property::Label(tip)]);
+            b
+        };
+        let zoom_out = zoom_button("zoom-out-symbolic", "Alejar (Ctrl+−, Ctrl+rueda)");
+        let zoom_in = zoom_button("zoom-in-symbolic", "Acercar (Ctrl++, Ctrl+rueda)");
+        let zoom_100 = gtk::Button::new();
+        zoom_100.set_child(Some(&zoom_label));
+        zoom_100.add_css_class("flat");
+        zoom_100.set_focusable(false);
+        zoom_100.set_tooltip_text(Some("Tamaño real (Ctrl+1)"));
+        let zoom_fit = zoom_button("zoom-fit-best-symbolic", "Ajustar a la ventana (Ctrl+0)");
+        for b in [&zoom_out, &zoom_100, &zoom_in, &zoom_fit] {
+            footer_bar.append(b);
+        }
         let tray = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         tray.set_margin_start(8);
         tray.set_margin_end(8);
@@ -104,7 +134,10 @@ impl EditorView {
                 services,
                 canvas: canvas.clone(),
                 footer: footer.clone(),
+                zoom_label: zoom_label.clone(),
                 tray: tray.clone(),
+                view: RefCell::new(View { scale: 1.0, ox: 0.0, oy: 0.0, fitted: true }),
+                pointer_at: Cell::new((0.0, 0.0)),
                 toolbar,
                 session: RefCell::new(None),
                 surface: RefCell::new(None),
@@ -118,7 +151,7 @@ impl EditorView {
         edit.append(&view.toolbar.root);
         edit.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         edit.append(&canvas);
-        edit.append(&footer);
+        edit.append(&footer_bar);
         edit.append(&tray_scroll);
         root.add_named(&edit, Some("edit"));
         root.set_visible_child_name("empty");
@@ -126,6 +159,10 @@ impl EditorView {
         let w = Rc::downgrade(&view);
         canvas.set_draw_func(move |_, cr, width, height| with(&w, |v| v.draw(cr, width as f64, height as f64)));
         view.attach_input(&edit);
+        for (button, action) in [(&zoom_out, Zoom::Out), (&zoom_in, Zoom::In), (&zoom_100, Zoom::Actual), (&zoom_fit, Zoom::Fit)] {
+            let w = Rc::downgrade(&view);
+            button.connect_clicked(move |_| with(&w, |v| v.zoom(action, None)));
+        }
         let w = Rc::downgrade(&view);
         remove.connect_clicked(move |_| {
             with(&w, |v| {
@@ -168,6 +205,7 @@ impl EditorView {
         match EditorSession::load(row.clone()) {
             Ok(session) => {
                 *self.surface.borrow_mut() = render::surface_from_rgba(&session.original).ok();
+                self.view.borrow_mut().fitted = true;
                 *self.session.borrow_mut() = Some(session);
                 let style = self.tools.borrow().style.clone();
                 let mut tools = ToolState::new(Tool::Select);
@@ -372,16 +410,64 @@ impl EditorView {
         }
     }
 
+    fn area(&self) -> (f64, f64) {
+        (self.canvas.width() as f64, self.canvas.height() as f64)
+    }
+
+    fn image_size(&self) -> Option<(u32, u32)> {
+        self.session.borrow().as_ref().map(|s| s.original.dimensions())
+    }
+
     fn fit_now(&self) -> Option<(f64, f64, f64)> {
-        let s = self.session.borrow();
-        let s = s.as_ref()?;
-        Some(fit(s.original.dimensions(), (self.canvas.width() as f64, self.canvas.height() as f64)))
+        let img = self.image_size()?;
+        let mut view = self.view.borrow_mut();
+        view.update(img, self.area());
+        Some(view.transform())
+    }
+
+    /// Cambia el zoom; `anchor` = punto de la pantalla que se queda fijo (por defecto el centro).
+    fn zoom(&self, action: Zoom, anchor: Option<(f64, f64)>) {
+        let Some(img) = self.image_size() else { return };
+        let area = self.area();
+        let anchor = anchor.unwrap_or((area.0 / 2.0, area.1 / 2.0));
+        {
+            let mut view = self.view.borrow_mut();
+            view.update(img, area);
+            match action {
+                Zoom::In => view.zoom_at(1.25, anchor, img, area),
+                Zoom::Out => view.zoom_at(0.8, anchor, img, area),
+                Zoom::By(f) => view.zoom_at(f, anchor, img, area),
+                Zoom::Actual => view.set_scale(1.0, anchor, img, area),
+                Zoom::Fit => *view = View::fitted(img, area),
+            }
+        }
+        self.after_view();
+    }
+
+    fn pan(&self, dx: f64, dy: f64) {
+        let Some(img) = self.image_size() else { return };
+        self.view.borrow_mut().pan(dx, dy, img, self.area());
+        self.after_view();
+    }
+
+    fn after_view(&self) {
+        let scale = self.view.borrow().scale;
+        self.zoom_label.set_text(&format!("{} %", (scale * 100.0).round() as i64));
+        self.canvas.queue_draw();
     }
 
     fn draw(&self, cr: &cairo::Context, width: f64, height: f64) {
         let session = self.session.borrow();
         let (Some(s), Some(surface)) = (session.as_ref(), self.surface.borrow().clone()) else { return };
-        let (k, ox, oy) = fit(s.original.dimensions(), (width, height));
+        let (k, ox, oy) = {
+            let mut view = self.view.borrow_mut();
+            view.update(s.original.dimensions(), (width, height));
+            view.transform()
+        };
+        let label = format!("{} %", (k * 100.0).round() as i64);
+        if self.zoom_label.text() != label {
+            self.zoom_label.set_text(&label);
+        }
         let _ = cr.save();
         cr.translate(ox, oy);
         cr.scale(k, k);
@@ -433,6 +519,51 @@ impl EditorView {
         });
         self.canvas.add_controller(drag);
 
+        // Zoom con Ctrl+rueda (centrado en el puntero); rueda = desplazar, Mayús+rueda = a los lados.
+        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+        let w = Rc::downgrade(self);
+        scroll.connect_scroll(move |c, dx, dy| {
+            let Some(v) = w.upgrade() else { return glib::Propagation::Proceed };
+            if v.session.borrow().is_none() {
+                return glib::Propagation::Proceed;
+            }
+            let mods = c.current_event_state();
+            let wheel = c.unit() == gdk::ScrollUnit::Wheel;
+            if mods.contains(gdk::ModifierType::CONTROL_MASK) {
+                let steps = if wheel { dy } else { dy / 10.0 };
+                v.zoom(Zoom::By(1.15f64.powf(-steps)), Some(v.pointer_at.get()));
+            } else {
+                let k = if wheel { 60.0 } else { 1.0 };
+                let (dx, dy) = if mods.contains(gdk::ModifierType::SHIFT_MASK) && dx == 0.0 { (dy, 0.0) } else { (dx, dy) };
+                v.pan(-dx * k, -dy * k);
+            }
+            glib::Propagation::Stop
+        });
+        self.canvas.add_controller(scroll);
+
+        let motion = gtk::EventControllerMotion::new();
+        let w = Rc::downgrade(self);
+        motion.connect_motion(move |_, x, y| with(&w, |v| v.pointer_at.set((x, y))));
+        self.canvas.add_controller(motion);
+
+        // Arrastrar con el botón central (rueda) mueve la imagen ampliada.
+        let pan_drag = gtk::GestureDrag::new();
+        pan_drag.set_button(gdk::BUTTON_MIDDLE);
+        let last = Rc::new(Cell::new((0.0, 0.0)));
+        let (w, l) = (Rc::downgrade(self), last.clone());
+        pan_drag.connect_drag_begin(move |_, _, _| {
+            l.set((0.0, 0.0));
+            with(&w, |v| v.canvas.set_cursor_from_name(Some("grabbing")));
+        });
+        let (w, l) = (Rc::downgrade(self), last.clone());
+        pan_drag.connect_drag_update(move |_, dx, dy| {
+            let (lx, ly) = l.replace((dx, dy));
+            with(&w, |v| v.pan(dx - lx, dy - ly));
+        });
+        let w = Rc::downgrade(self);
+        pan_drag.connect_drag_end(move |_, _, _| with(&w, |v| v.canvas.set_cursor_from_name(Some("crosshair"))));
+        self.canvas.add_controller(pan_drag);
+
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let w = Rc::downgrade(self);
@@ -440,6 +571,19 @@ impl EditorView {
             let Some(v) = w.upgrade() else { return glib::Propagation::Proceed };
             if v.session.borrow().is_none() {
                 return glib::Propagation::Proceed;
+            }
+            if mods.contains(gdk::ModifierType::CONTROL_MASK) && v.tools.borrow().editing_text.is_none() {
+                let zoom = match key {
+                    gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add => Some(Zoom::In),
+                    gdk::Key::minus | gdk::Key::KP_Subtract => Some(Zoom::Out),
+                    gdk::Key::_0 | gdk::Key::KP_0 => Some(Zoom::Fit),
+                    gdk::Key::_1 | gdk::Key::KP_1 => Some(Zoom::Actual),
+                    _ => None,
+                };
+                if let Some(z) = zoom {
+                    v.zoom(z, None);
+                    return glib::Propagation::Stop;
+                }
             }
             // En el editor, Enter no termina nada: solo salto de línea al escribir texto.
             if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && mods.is_empty() {
@@ -537,6 +681,15 @@ impl EditorView {
             self.tray.append(&b);
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum Zoom {
+    In,
+    Out,
+    By(f64),
+    Actual,
+    Fit,
 }
 
 fn install_css() {

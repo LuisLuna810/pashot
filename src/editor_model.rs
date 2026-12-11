@@ -82,6 +82,84 @@ pub fn widget_to_image(p: (f64, f64), fit: (f64, f64, f64)) -> (f64, f64) {
     ((p.0 - ox) / k, (p.1 - oy) / k)
 }
 
+/// Zoom máximo del editor (800 %).
+pub const MAX_ZOOM: f64 = 8.0;
+
+/// Vista del lienzo: escala y desplazamiento de la imagen dentro del área visible.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub scale: f64,
+    pub ox: f64,
+    pub oy: f64,
+    /// Ajustada a la ventana (se reajusta si cambia el tamaño).
+    pub fitted: bool,
+}
+
+impl View {
+    pub fn fitted(img: (u32, u32), area: (f64, f64)) -> View {
+        let (scale, ox, oy) = fit(img, area);
+        View { scale, ox, oy, fitted: true }
+    }
+
+    /// Escala mínima permitida: la de la vista ajustada.
+    pub fn min_scale(img: (u32, u32), area: (f64, f64)) -> f64 {
+        fit(img, area).0
+    }
+
+    /// Multiplica el zoom manteniendo fijo el punto de la imagen bajo `anchor`.
+    pub fn zoom_at(&mut self, factor: f64, anchor: (f64, f64), img: (u32, u32), area: (f64, f64)) {
+        self.set_scale(self.scale * factor, anchor, img, area);
+    }
+
+    /// Pone una escala concreta manteniendo fijo el punto de la imagen bajo `anchor`.
+    pub fn set_scale(&mut self, scale: f64, anchor: (f64, f64), img: (u32, u32), area: (f64, f64)) {
+        let min = Self::min_scale(img, area);
+        let new = scale.clamp(min, MAX_ZOOM.max(min));
+        if (new - min).abs() < 1e-9 {
+            *self = View::fitted(img, area);
+            return;
+        }
+        let (ix, iy) = widget_to_image(anchor, self.transform());
+        self.scale = new;
+        self.ox = anchor.0 - ix * new;
+        self.oy = anchor.1 - iy * new;
+        self.fitted = false;
+        self.clamp(img, area);
+    }
+
+    /// Desplaza la imagen (en píxeles de pantalla).
+    pub fn pan(&mut self, dx: f64, dy: f64, img: (u32, u32), area: (f64, f64)) {
+        if self.fitted {
+            return;
+        }
+        self.ox += dx;
+        self.oy += dy;
+        self.clamp(img, area);
+    }
+
+    /// Reajusta tras cambiar el tamaño del área.
+    pub fn update(&mut self, img: (u32, u32), area: (f64, f64)) {
+        if self.fitted || self.scale < Self::min_scale(img, area) {
+            *self = View::fitted(img, area);
+        } else {
+            self.clamp(img, area);
+        }
+    }
+
+    /// En cada eje: si la imagen cabe, centrada; si no, sin dejar huecos a los lados.
+    fn clamp(&mut self, img: (u32, u32), area: (f64, f64)) {
+        let axis = |offset: f64, size: f64, avail: f64| {
+            if size <= avail { (avail - size) / 2.0 } else { offset.clamp(avail - size, 0.0) }
+        };
+        self.ox = axis(self.ox, img.0 as f64 * self.scale, area.0);
+        self.oy = axis(self.oy, img.1 as f64 * self.scale, area.1);
+    }
+
+    pub fn transform(&self) -> (f64, f64, f64) {
+        (self.scale, self.ox, self.oy)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,6 +226,63 @@ mod tests {
             })
             .unwrap();
         assert!(EditorSession::load(db.get(id).unwrap()).is_err());
+    }
+
+    const IMG: (u32, u32) = (2000, 1000);
+    const AREA: (f64, f64) = (1000., 1000.);
+
+    #[test]
+    fn fitted_view_matches_fit() {
+        let v = View::fitted(IMG, AREA);
+        assert_eq!(v.transform(), (0.5, 0., 250.));
+        assert!(v.fitted);
+        assert_eq!(View::min_scale(IMG, AREA), 0.5);
+        assert_eq!(View::min_scale((100, 50), AREA), 1.0);
+    }
+
+    #[test]
+    fn zoom_keeps_point_under_cursor() {
+        let mut v = View::fitted(IMG, AREA);
+        let anchor = (300., 400.);
+        let before = widget_to_image(anchor, v.transform());
+        v.zoom_at(4.0, anchor, IMG, AREA); // 2.0: la imagen desborda el área en ambos ejes
+        assert_eq!(v.scale, 2.0);
+        assert!(!v.fitted);
+        let after = widget_to_image(anchor, v.transform());
+        assert!((before.0 - after.0).abs() < 1e-9 && (before.1 - after.1).abs() < 1e-9, "{before:?} vs {after:?}");
+    }
+
+    #[test]
+    fn zoom_is_clamped() {
+        let mut v = View::fitted(IMG, AREA);
+        v.zoom_at(1000.0, (500., 500.), IMG, AREA);
+        assert_eq!(v.scale, MAX_ZOOM);
+        v.zoom_at(0.0001, (500., 500.), IMG, AREA);
+        assert_eq!(v.scale, 0.5);
+        assert!(v.fitted, "volver a la escala mínima es la vista ajustada");
+        assert_eq!(v.transform(), (0.5, 0., 250.));
+    }
+
+    #[test]
+    fn pan_stays_within_image_and_centers_small_axis() {
+        let mut v = View::fitted(IMG, AREA);
+        v.set_scale(1.0, (500., 500.), IMG, AREA); // imagen 2000×1000 en área 1000×1000
+        v.pan(10_000., 0., IMG, AREA);
+        assert_eq!(v.ox, 0.); // no se puede ir más allá del borde izquierdo
+        v.pan(-10_000., 0., IMG, AREA);
+        assert_eq!(v.ox, -1000.); // ni del derecho
+        v.pan(0., 500., IMG, AREA);
+        assert_eq!(v.oy, 0.); // alto = área: sin margen para desplazar
+    }
+
+    #[test]
+    fn resize_refits_only_when_fitted() {
+        let mut v = View::fitted(IMG, AREA);
+        v.update(IMG, (500., 500.));
+        assert_eq!(v.scale, 0.25);
+        v.set_scale(1.0, (250., 250.), IMG, (500., 500.));
+        v.update(IMG, (800., 800.));
+        assert_eq!(v.scale, 1.0);
     }
 
     #[test]
