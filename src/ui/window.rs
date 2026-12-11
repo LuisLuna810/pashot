@@ -1,0 +1,212 @@
+//! Ventana de la interfaz: pestañas Historial y Editor, ajustes y avisos.
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gtk4 as gtk;
+use gtk4::prelude::*;
+use libadwaita as adw;
+use libadwaita::prelude::*;
+
+use super::history::{HistoryCallbacks, HistoryView};
+use crate::app::Services;
+use crate::config::{Config, Tab};
+use crate::db::CaptureRow;
+use crate::history_model::PendingDeletes;
+
+/// Qué mostrar al presentar la ventana.
+#[derive(Clone, Copy, Debug)]
+pub enum Open {
+    LastTab,
+    Edit(i64),
+}
+
+pub struct MainWindow {
+    pub window: adw::ApplicationWindow,
+    stack: adw::ViewStack,
+    toasts: adw::ToastOverlay,
+    pub history: RefCell<Option<Rc<HistoryView>>>,
+    services: Rc<Services>,
+    pending: RefCell<PendingDeletes>,
+}
+
+thread_local! {
+    /// La ventana abierta (como mucho una).
+    static CURRENT: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
+}
+
+/// La ventana abierta, si la hay.
+pub fn current() -> Option<Rc<MainWindow>> {
+    CURRENT.with(|c| c.borrow().clone())
+}
+
+/// Recarga el Historial si la ventana está abierta (p. ej. tras una captura nueva).
+pub fn refresh_if_open() {
+    if let Some(w) = current() {
+        w.refresh_history();
+    }
+}
+
+impl MainWindow {
+    /// Abre la ventana (o la presenta si ya existe) en la pestaña pedida.
+    pub fn present(app: &adw::Application, services: Rc<Services>, open: Open) {
+        let win = current().unwrap_or_else(|| {
+            let w = MainWindow::build(app, services);
+            CURRENT.with(|c| *c.borrow_mut() = Some(w.clone()));
+            w
+        });
+        match open {
+            Open::LastTab => {}
+            Open::Edit(_id) => win.stack.set_visible_child_name("editor"),
+        }
+        win.window.present();
+    }
+
+    fn build(app: &adw::Application, services: Rc<Services>) -> Rc<MainWindow> {
+        let cfg = Config::load();
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
+            .title(crate::APP_NAME)
+            .default_width(cfg.window_width.max(600))
+            .default_height(cfg.window_height.max(400))
+            .build();
+
+        let stack = adw::ViewStack::new();
+        let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build();
+        let header = adw::HeaderBar::new();
+        header.set_title_widget(Some(&switcher));
+        let settings = gtk::Button::from_icon_name("emblem-system-symbolic");
+        settings.set_tooltip_text(Some("Ajustes (Ctrl+,)"));
+        settings.set_action_name(Some("win.settings"));
+        header.pack_end(&settings);
+
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&stack));
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&header);
+        view.set_content(Some(&toasts));
+        window.set_content(Some(&view));
+
+        let win = Rc::new(MainWindow {
+            window,
+            stack,
+            toasts,
+            history: RefCell::new(None),
+            services: services.clone(),
+            pending: RefCell::new(PendingDeletes::new()),
+        });
+
+        let (w1, w2, w3) = (Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win));
+        let history = HistoryView::new(
+            services,
+            HistoryCallbacks {
+                open: Box::new(move |id| with(&w1, |w| w.open_editor(id))),
+                delete: Box::new(move |row| with(&w2, |w| w.delete(row))),
+                toast: Box::new(move |msg| with(&w3, |w| w.toast(msg))),
+            },
+        );
+        win.stack.add_titled_with_icon(&history.root, Some("history"), "Historial", "view-grid-symbolic");
+        let editor_placeholder = adw::StatusPage::builder()
+            .icon_name("document-edit-symbolic")
+            .title("Elige una captura del Historial")
+            .build();
+        win.stack.add_titled_with_icon(&editor_placeholder, Some("editor"), "Editor", "document-edit-symbolic");
+        *win.history.borrow_mut() = Some(history);
+
+        win.stack.set_visible_child_name(match cfg.last_tab {
+            Tab::History => "history",
+            Tab::Editor => "editor",
+        });
+
+        win.install_actions();
+        let w = Rc::downgrade(&win);
+        win.window.connect_close_request(move |_| {
+            if let Some(w) = w.upgrade() {
+                w.on_close();
+            }
+            gtk4::glib::Propagation::Proceed
+        });
+        win
+    }
+
+    fn install_actions(self: &Rc<Self>) {
+        let settings = gtk4::gio::SimpleAction::new("settings", None);
+        let w = Rc::downgrade(self);
+        settings.connect_activate(move |_, _| with(&w, |w| w.toast("Los ajustes llegan en la siguiente tarea")));
+        self.window.add_action(&settings);
+        if let Some(app) = self.window.application() {
+            app.set_accels_for_action("win.settings", &["<Control>comma"]);
+        }
+    }
+
+    pub fn refresh_history(&self) {
+        if let Some(h) = self.history.borrow().as_ref() {
+            h.reload();
+        }
+    }
+
+    pub fn toast(&self, msg: &str) {
+        self.toasts.add_toast(adw::Toast::new(msg));
+    }
+
+    fn open_editor(&self, _id: i64) {
+        self.stack.set_visible_child_name("editor");
+    }
+
+    /// Borrado con deshacer: oculta la captura y la borra de verdad al expirar el aviso.
+    pub fn delete(self: &Rc<Self>, row: CaptureRow) {
+        let id = row.id;
+        self.pending.borrow_mut().schedule(row);
+        if let Some(h) = self.history.borrow().as_ref() {
+            h.hidden.borrow_mut().insert(id);
+        }
+        self.refresh_history();
+
+        let toast = adw::Toast::builder().title("Captura eliminada").button_label("Deshacer").timeout(5).build();
+        let w = Rc::downgrade(self);
+        toast.connect_button_clicked(move |_| {
+            with(&w, |w| {
+                w.pending.borrow_mut().undo(id);
+                if let Some(h) = w.history.borrow().as_ref() {
+                    h.hidden.borrow_mut().remove(&id);
+                }
+                w.refresh_history();
+            })
+        });
+        let w = Rc::downgrade(self);
+        toast.connect_dismissed(move |_| with(&w, |w| w.commit_delete(id)));
+        self.toasts.add_toast(toast);
+    }
+
+    fn commit_delete(&self, id: i64) {
+        if !self.pending.borrow().is_pending(id) {
+            return; // deshecho
+        }
+        if let Err(e) = self.pending.borrow_mut().commit(&self.services.db, id) {
+            self.toast(&format!("No se pudo borrar: {e:#}"));
+        }
+        if let Some(h) = self.history.borrow().as_ref() {
+            h.hidden.borrow_mut().remove(&id);
+        }
+    }
+
+    fn on_close(&self) {
+        if let Err(e) = self.pending.borrow_mut().commit_all(&self.services.db) {
+            tracing::warn!("no se pudieron completar los borrados pendientes: {e:#}");
+        }
+        let mut cfg = Config::load();
+        let (w, h) = self.window.default_size();
+        cfg.window_width = w;
+        cfg.window_height = h;
+        cfg.last_tab = if self.stack.visible_child_name().as_deref() == Some("editor") { Tab::Editor } else { Tab::History };
+        if let Err(e) = cfg.save() {
+            tracing::warn!("no se pudo guardar la configuración: {e:#}");
+        }
+        CURRENT.with(|c| *c.borrow_mut() = None);
+    }
+}
+
+fn with(weak: &std::rc::Weak<MainWindow>, f: impl FnOnce(&Rc<MainWindow>)) {
+    if let Some(w) = weak.upgrade() {
+        f(&w);
+    }
+}

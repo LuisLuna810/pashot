@@ -11,6 +11,7 @@ mod paths;
 mod save;
 mod setup;
 mod shortcuts;
+mod ui;
 
 use clap::{Parser, Subcommand};
 

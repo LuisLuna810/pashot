@@ -174,8 +174,12 @@ fn start_capture(app: &adw::Application, services: Rc<Services>, current: Curren
 }
 
 /// Abre (o presenta) la ventana de la interfaz; `edit` = captura a abrir en el Editor.
-fn open_window(_app: &adw::Application, _services: Rc<Services>, edit: Option<i64>) {
-    tracing::info!("abrir interfaz (editar: {edit:?}) — pendiente");
+fn open_window(app: &adw::Application, services: Rc<Services>, edit: Option<i64>) {
+    let open = match edit {
+        Some(id) => crate::ui::window::Open::Edit(id),
+        None => crate::ui::window::Open::LastTab,
+    };
+    crate::ui::window::MainWindow::present(app, services, open);
 }
 
 fn list_monitors() -> Vec<(String, Rect, gdk::Monitor)> {
