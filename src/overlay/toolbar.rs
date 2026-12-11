@@ -100,6 +100,9 @@ fn icon_area(draw: impl Fn(&cairo::Context, f64, f64) + 'static) -> gtk::Drawing
     let area = gtk::DrawingArea::new();
     area.set_content_width(20);
     area.set_content_height(20);
+    // Sin esto el botón estira el área y el dibujo (fijo a 20×20) queda arriba a la izquierda.
+    area.set_halign(gtk::Align::Center);
+    area.set_valign(gtk::Align::Center);
     area.set_can_target(false);
     area.set_draw_func(move |a, cr, w, h| {
         let c = a.color();
