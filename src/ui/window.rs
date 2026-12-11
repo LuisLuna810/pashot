@@ -115,12 +115,7 @@ impl MainWindow {
         let editor = EditorView::new(
             services,
             EditorCallbacks {
-                delete: Box::new(move |row| {
-                    with(&w1, |w| {
-                        w.delete(row);
-                        w.stack.set_visible_child_name("history");
-                    })
-                }),
+                delete: Box::new(move |row| with(&w1, |w| w.delete(row))),
                 toast: Box::new(move |msg| with(&w2, |w| w.toast(msg))),
                 dirty_changed: Box::new(move |dirty| with(&w3, |w| w.set_editor_dirty(dirty))),
                 saved: Box::new(move || with(&w4, |w| w.refresh_history())),
@@ -197,12 +192,39 @@ impl MainWindow {
         }
     }
 
-    /// Borrado con deshacer: oculta la captura y la borra de verdad al expirar el aviso.
+    /// Pide confirmación y, si se acepta, borra (con deshacer durante unos segundos).
     pub fn delete(self: &Rc<Self>, row: CaptureRow) {
+        let when = chrono::DateTime::from_timestamp_millis(row.created_at_ms)
+            .unwrap_or_default()
+            .with_timezone(&chrono::Local)
+            .format("%d/%m/%Y %H:%M");
+        let dialog = adw::AlertDialog::new(
+            Some("¿Borrar esta captura?"),
+            Some(&format!("Captura del {when}. Se borrarán la imagen, el original y sus anotaciones.")),
+        );
+        dialog.add_responses(&[("cancel", "Cancelar"), ("delete", "Borrar")]);
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        let w = Rc::downgrade(self);
+        let row = std::cell::RefCell::new(Some(row));
+        dialog.connect_response(None, move |_, response| {
+            if response == "delete" {
+                if let Some(row) = row.borrow_mut().take() {
+                    with(&w, |w| w.delete_confirmed(row));
+                }
+            }
+        });
+        dialog.present(Some(&self.window));
+    }
+
+    /// Borrado con deshacer: oculta la captura y la borra de verdad al expirar el aviso.
+    fn delete_confirmed(self: &Rc<Self>, row: CaptureRow) {
         let id = row.id;
         let editor = self.editor.borrow().clone();
-        if let Some(ed) = editor.filter(|e| e.current_id() == Some(id)) {
+        if let Some(ed) = editor.filter(|e| e.shows(id)) {
             ed.clear();
+            self.stack.set_visible_child_name("history");
         }
         self.pending.borrow_mut().schedule(row);
         if let Some(h) = self.history.borrow().as_ref() {

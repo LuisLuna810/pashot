@@ -9,7 +9,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::annotate::render;
-use crate::annotate::tools::{Key, Tool, ToolState};
+use crate::annotate::tools::{Key, KeyResult, Tool, ToolState};
 use crate::app::Services;
 use crate::db::CaptureRow;
 use crate::editor_model::{EditorSession, fit, widget_to_image};
@@ -129,10 +129,10 @@ impl EditorView {
         let w = Rc::downgrade(&view);
         remove.connect_clicked(move |_| {
             with(&w, |v| {
-                if let Some(row) = v.missing.borrow_mut().take() {
+                let row = v.missing.borrow().clone();
+                if let Some(row) = row {
                     (v.callbacks.delete)(row);
                 }
-                v.root.set_visible_child_name("empty");
             })
         });
         view.sync_toolbar();
@@ -190,9 +190,15 @@ impl EditorView {
         self.canvas.queue_draw();
     }
 
+    /// ¿Muestra el Editor esta captura (abierta o como "archivo inexistente")?
+    pub fn shows(&self, id: i64) -> bool {
+        self.current_id() == Some(id) || self.missing.borrow().as_ref().is_some_and(|r| r.id == id)
+    }
+
     /// Cierra la captura abierta (p. ej. si se borró desde el Historial).
     pub fn clear(self: &Rc<Self>) {
         *self.session.borrow_mut() = None;
+        *self.missing.borrow_mut() = None;
         *self.surface.borrow_mut() = None;
         self.root.set_visible_child_name("empty");
         self.notify_dirty();
@@ -288,17 +294,20 @@ impl EditorView {
         }
     }
 
+    /// Pide borrar la captura abierta (la ventana confirma; si se acepta, el Editor se vacía).
     fn delete(self: &Rc<Self>) {
         let Some(row) = self.session.borrow().as_ref().map(|s| s.row.clone()) else { return };
-        // Borrar descarta los cambios: no hace falta preguntar, y se puede deshacer.
-        self.clear();
         (self.callbacks.delete)(row);
     }
 
     fn on_action(self: &Rc<Self>, action: ToolbarAction) {
         match action {
-            ToolbarAction::Undo => self.tool_key(Key::Undo),
-            ToolbarAction::Redo => self.tool_key(Key::Redo),
+            ToolbarAction::Undo => {
+                self.tool_key(Key::Undo);
+            }
+            ToolbarAction::Redo => {
+                self.tool_key(Key::Redo);
+            }
             ToolbarAction::Copy => self.copy(),
             ToolbarAction::Save => {
                 self.save();
@@ -336,11 +345,13 @@ impl EditorView {
         self.after_change();
     }
 
-    fn tool_key(&self, k: Key) {
-        if let Some(s) = self.session.borrow_mut().as_mut() {
-            self.tools.borrow_mut().key(&mut s.doc, k);
-        }
+    fn tool_key(&self, k: Key) -> KeyResult {
+        let result = match self.session.borrow_mut().as_mut() {
+            Some(s) => self.tools.borrow_mut().key(&mut s.doc, k),
+            None => KeyResult::NotHandled,
+        };
         self.after_change();
+        result
     }
 
     fn after_change(&self) {
@@ -439,12 +450,22 @@ impl EditorView {
                 return glib::Propagation::Proceed;
             }
             match map_key(key, mods) {
-                Some(OverlayKey::Tool(k)) => v.tool_key(k),
+                // Supr sin dibujo seleccionado: borrar la captura (con confirmación).
+                Some(OverlayKey::Tool(Key::Delete)) => {
+                    if v.tool_key(Key::Delete) == KeyResult::NotHandled {
+                        v.delete();
+                    }
+                }
+                Some(OverlayKey::Tool(k)) => {
+                    v.tool_key(k);
+                }
                 Some(OverlayKey::Copy) => v.copy(),
                 Some(OverlayKey::SaveOnly) | Some(OverlayKey::SaveAs) => {
                     v.save();
                 }
-                Some(OverlayKey::Cancel) => v.tool_key(Key::Escape),
+                Some(OverlayKey::Cancel) => {
+                    v.tool_key(Key::Escape);
+                }
                 Some(OverlayKey::Nudge { .. }) | None => return glib::Propagation::Proceed,
             }
             glib::Propagation::Stop

@@ -101,6 +101,9 @@ const CSS: &str = "
 .capt-toolbar button:checked { background-color: #0D9488; color: #000000; }
 .capt-toolbar separator { margin: 4px; background-color: rgba(255,255,255,0.15); }
 .capt-handle { padding: 0 2px; opacity: 0.6; }
+.capt-editor-toolbar { padding: 6px 10px; }
+.capt-editor-toolbar button { min-width: 34px; min-height: 34px; margin: 2px 3px; }
+.capt-editor-toolbar separator { margin: 6px 10px; }
 .capt-size-label { background-color: #242424; color: #f2f2f2; border-radius: 6px; padding: 2px 6px; font-size: 0.85em; }
 ";
 
