@@ -20,10 +20,12 @@ impl Monitor {
 }
 
 /// Datos tal como los da el sistema: nombre, x, y, ancho, alto, escala.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub type RawMonitor = (String, i32, i32, u32, u32, f32);
 
 /// Normaliza los monitores: en Windows `xcap` da píxeles físicos; en macOS da puntos (y la imagen
 /// sale en píxeles físicos), así que allí se multiplica por la escala.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub fn monitors_from_raw(raw: &[RawMonitor], coords_in_points: bool) -> Vec<Monitor> {
     raw.iter()
         .map(|(name, x, y, w, h, scale)| {

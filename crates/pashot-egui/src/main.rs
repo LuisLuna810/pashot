@@ -4,6 +4,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod keys;
+mod overlay;
 mod platform;
 mod render;
 

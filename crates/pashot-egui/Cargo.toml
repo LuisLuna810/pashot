@@ -18,9 +18,11 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 tiny-skia = "0.12"
 ab_glyph = "0.2"
+arboard = "3"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 xcap = "0.10"
+rfd = "0.15"
 
 [dev-dependencies]
 tempfile = "3"
