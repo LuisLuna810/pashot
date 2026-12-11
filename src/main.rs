@@ -1,6 +1,7 @@
 mod annotate;
 mod capture;
 mod geometry;
+mod overlay;
 mod paths;
 
 use clap::{Parser, Subcommand};

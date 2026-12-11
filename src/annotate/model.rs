@@ -87,6 +87,13 @@ impl Document {
         self.snapshot();
     }
 
+    /// Descarta el último paso de deshacer (un cambio empezado que al final no cambió nada).
+    pub fn abandon_change(&mut self) {
+        if let Some(prev) = self.undo.pop() {
+            self.items = prev;
+        }
+    }
+
     pub fn remove_selected(&mut self) -> bool {
         match self.selected.take() {
             Some(i) if i < self.items.len() => {
