@@ -1,5 +1,5 @@
 //! Estado puro de la superposición: selección, monitor activo, documento y acciones de salida.
-use crate::annotate::model::Document;
+use crate::annotate::model::{Annotation, Document};
 use crate::annotate::tools::{Key, KeyResult, Tool, ToolState};
 use crate::geometry::Rect;
 
@@ -50,7 +50,7 @@ pub struct OverlayState {
     pub active: Option<usize>,
     /// Selección en coordenadas lógicas locales al monitor activo.
     pub selection: Option<Rect>,
-    /// Anotaciones en píxeles de imagen relativos a la selección.
+    /// Anotaciones en píxeles de la imagen del monitor activo (absolutas, no relativas a la selección).
     pub doc: Document,
     pub tools: ToolState,
     phase: Phase,
@@ -84,11 +84,11 @@ impl OverlayState {
         self.scales.get(mon).copied().unwrap_or(1.0)
     }
 
-    /// Punto lógico local al monitor → píxeles de imagen relativos a la selección.
+    /// Punto lógico local al monitor → píxeles de la imagen del monitor (coordenadas del documento).
+    /// Son absolutas: mover o redimensionar la selección no desplaza las anotaciones.
     pub fn to_doc(&self, mon: usize, p: (f64, f64)) -> (f64, f64) {
-        let sel = self.selection.unwrap_or_default();
         let k = self.scale(mon);
-        ((p.0 - sel.x) * k, (p.1 - sel.y) * k)
+        (p.0 * k, p.1 * k)
     }
 
     /// Bordes de la selección bajo el punto (vacío si no hay tirador).
@@ -190,6 +190,18 @@ impl OverlayState {
         }
     }
 
+    /// Monitor, rectángulo en píxeles de imagen y anotaciones relativas al recorte, listos para guardar.
+    pub fn export(&self, img_w: u32, img_h: u32) -> Option<(usize, (u32, u32, u32, u32), Vec<Annotation>)> {
+        let mon = self.active?;
+        let sel = self.selection?;
+        let px = crate::geometry::selection_pixel_rect(sel, self.scale(mon), img_w, img_h);
+        let mut items = self.doc.items.clone();
+        for a in &mut items {
+            a.shape.translate(-(px.0 as f64), -(px.1 as f64));
+        }
+        Some((mon, px, items))
+    }
+
     fn ensure_selection(&mut self, pointer_monitor: usize) {
         if self.selection.is_none() && pointer_monitor < self.monitors.len() {
             self.active = Some(pointer_monitor);
@@ -256,6 +268,51 @@ mod tests {
         assert!(!s.is_selecting());
     }
 
+    fn rect_of(a: &crate::annotate::model::Annotation) -> Rect {
+        match a.shape {
+            Shape::Rect { r } => r,
+            _ => panic!("se esperaba un rectángulo"),
+        }
+    }
+
+    #[test]
+    fn moving_selection_keeps_annotations_on_their_content() {
+        let mut s = two_mons();
+        drag(&mut s, 0, (100., 100.), (300., 300.));
+        s.tools.tool = Tool::Rect;
+        drag(&mut s, 0, (150., 150.), (200., 200.));
+        s.tools.tool = Tool::Select;
+        drag(&mut s, 0, (250., 250.), (270., 270.)); // mueve la selección +20,+20
+        let (mon, px, items) = s.export(1920, 1080).unwrap();
+        assert_eq!((mon, px), (0, (120, 120, 200, 200)));
+        assert_eq!(rect_of(&items[0]), Rect { x: 30., y: 30., w: 50., h: 50. });
+    }
+
+    #[test]
+    fn resizing_left_edge_keeps_annotations_on_their_content() {
+        let mut s = two_mons();
+        drag(&mut s, 0, (100., 100.), (300., 300.));
+        s.tools.tool = Tool::Rect;
+        drag(&mut s, 0, (150., 150.), (200., 200.));
+        drag(&mut s, 0, (100., 200.), (50., 200.)); // borde izquierdo de 100 a 50
+        s.key(OverlayKey::Nudge { dx: 0., dy: 10. }, 0);
+        let (_, px, items) = s.export(1920, 1080).unwrap();
+        assert_eq!(px, (50, 110, 250, 200));
+        assert_eq!(rect_of(&items[0]), Rect { x: 100., y: 40., w: 50., h: 50. });
+    }
+
+    #[test]
+    fn export_scales_to_image_pixels() {
+        let mut s = two_mons();
+        s.scales = vec![2.0, 2.0];
+        drag(&mut s, 1, (100., 100.), (300., 300.));
+        s.tools.tool = Tool::Rect;
+        drag(&mut s, 1, (150., 150.), (200., 200.));
+        let (mon, px, items) = s.export(3840, 2160).unwrap();
+        assert_eq!((mon, px), (1, (200, 200, 400, 400)));
+        assert_eq!(rect_of(&items[0]), Rect { x: 100., y: 100., w: 100., h: 100. });
+    }
+
     #[test]
     fn click_without_drag_makes_no_selection() {
         let mut s = two_mons();
@@ -293,12 +350,13 @@ mod tests {
     }
 
     #[test]
-    fn drawing_is_relative_to_selection() {
+    fn exported_annotations_are_relative_to_crop() {
         let mut s = two_mons();
         drag(&mut s, 0, (100., 100.), (600., 600.));
         s.tools.tool = Tool::Rect;
         drag(&mut s, 0, (150., 160.), (250., 260.));
-        assert!(matches!(s.doc.items[0].shape, Shape::Rect { r } if r == Rect { x: 50., y: 60., w: 100., h: 100. }));
+        let (_, _, items) = s.export(1920, 1080).unwrap();
+        assert_eq!(rect_of(&items[0]), Rect { x: 50., y: 60., w: 100., h: 100. });
     }
 
     #[test]

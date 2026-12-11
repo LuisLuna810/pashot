@@ -17,8 +17,8 @@ pub struct Frame<'a> {
     pub k: f64,
     pub state: &'a OverlayState,
     pub mon: usize,
-    /// Recorte de la selección (para pixelar); puede estar vacío si no hay pixelados.
-    pub crop: &'a image::RgbaImage,
+    /// Imagen del monitor (el pixelado la muestrea; las anotaciones están en sus coordenadas).
+    pub image: &'a image::RgbaImage,
 }
 
 pub fn draw(cr: &cairo::Context, f: &Frame, width: f64, height: f64) {
@@ -48,9 +48,8 @@ pub fn draw(cr: &cairo::Context, f: &Frame, width: f64, height: f64) {
     let _ = cr.save();
     cr.rectangle(s.x, s.y, s.w, s.h);
     cr.clip();
-    cr.translate(s.x, s.y);
     cr.scale(1.0 / f.k, 1.0 / f.k);
-    render::paint(cr, f.crop, &f.state.doc);
+    render::paint(cr, f.image, &f.state.doc);
     draw_text_caret(cr, f.state);
     let _ = cr.restore();
 

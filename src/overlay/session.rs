@@ -12,17 +12,14 @@ use super::keys::map_key;
 use super::state::{FinishAction, OverlayKey, OverlayState, Outcome};
 use super::toolbar::{StyleChange, Toolbar, ToolbarAction};
 use super::view::{self, Frame};
-use crate::annotate::model::Shape;
 use crate::annotate::render;
 use crate::annotate::tools::{Key, Tool};
 use crate::app::Services;
 use crate::capture::slice::MonitorShot;
-use crate::geometry::{Rect, place_toolbar, selection_pixel_rect};
+use crate::geometry::{Rect, place_toolbar};
 
 /// Margen de la barra respecto a la selección y al borde del monitor.
 const MARGIN: f64 = 8.0;
-
-type CropKey = (usize, u32, u32, u32, u32);
 
 pub struct Session {
     windows: RefCell<Vec<gtk::ApplicationWindow>>,
@@ -32,8 +29,6 @@ pub struct Session {
     shots: Vec<MonitorShot>,
     surfaces: Vec<gtk4::cairo::ImageSurface>,
     scales: Vec<f64>,
-    crop: RefCell<Option<(CropKey, image::RgbaImage)>>,
-    empty: image::RgbaImage,
     pointer_monitor: Cell<usize>,
     toolbar_offset: Cell<(f64, f64)>,
     toolbar_drag_origin: Cell<(f64, f64)>,
@@ -70,8 +65,6 @@ impl Session {
             shots,
             surfaces,
             scales,
-            crop: RefCell::new(None),
-            empty: image::RgbaImage::new(1, 1),
             pointer_monitor: Cell::new(0),
             toolbar_offset: Cell::new((0.0, 0.0)),
             toolbar_drag_origin: Cell::new((0.0, 0.0)),
@@ -208,33 +201,8 @@ impl Session {
 
     fn draw(&self, cr: &gtk4::cairo::Context, mon: usize, w: f64, h: f64) {
         let st = self.state.borrow();
-        let crop_guard;
-        let crop: &image::RgbaImage = if st.active == Some(mon) && needs_crop(&st) {
-            self.ensure_crop(&st);
-            crop_guard = self.crop.borrow();
-            crop_guard.as_ref().map(|(_, img)| img).unwrap_or(&self.empty)
-        } else {
-            &self.empty
-        };
-        let frame = Frame { surface: &self.surfaces[mon], k: self.scales[mon], state: &st, mon, crop };
+        let frame = Frame { surface: &self.surfaces[mon], k: self.scales[mon], state: &st, mon, image: &self.shots[mon].image };
         view::draw(cr, &frame, w, h);
-    }
-
-    fn selection_pixels(&self, st: &OverlayState) -> Option<(usize, (u32, u32, u32, u32))> {
-        let mon = st.active?;
-        let sel = st.selection?;
-        let img = &self.shots[mon].image;
-        Some((mon, selection_pixel_rect(sel, self.scales[mon], img.width(), img.height())))
-    }
-
-    fn ensure_crop(&self, st: &OverlayState) {
-        let Some((mon, (x, y, w, h))) = self.selection_pixels(st) else { return };
-        let key = (mon, x, y, w, h);
-        if self.crop.borrow().as_ref().is_some_and(|(k, _)| *k == key) {
-            return;
-        }
-        let img = image::imageops::crop_imm(&self.shots[mon].image, x, y, w, h).to_image();
-        *self.crop.borrow_mut() = Some((key, img));
     }
 
     fn on_pointer(&self, mon: usize, ev: Pointer, p: (f64, f64)) {
@@ -352,7 +320,7 @@ impl Session {
 
     /// Recorta la selección, guarda en el historial y realiza la acción final.
     fn finish(self: &Rc<Self>, action: FinishAction) {
-        let (mon, original, doc_json_items) = {
+        let (mon, original, doc) = {
             let mut st = self.state.borrow_mut();
             {
                 let st = &mut *st;
@@ -362,14 +330,14 @@ impl Session {
                 let pm = self.pointer_monitor.get();
                 st.key(OverlayKey::Copy, pm);
             }
-            let Some((mon, (x, y, w, h))) = self.selection_pixels(&st) else { return };
+            let Some(mon) = st.active else { return };
+            let img = &self.shots[mon].image;
+            let Some((mon, (x, y, w, h), items)) = st.export(img.width(), img.height()) else { return };
             let original = image::imageops::crop_imm(&self.shots[mon].image, x, y, w, h).to_image();
-            (mon, original, st.doc.items.clone())
+            let mut doc = crate::annotate::model::Document::default();
+            doc.items = items;
+            (mon, original, doc)
         };
-        let mut doc = crate::annotate::model::Document::default();
-        for item in doc_json_items {
-            doc.items.push(item);
-        }
 
         match action {
             FinishAction::SaveAs => self.save_as(mon, original, doc),
@@ -450,10 +418,6 @@ fn with(weak: &Weak<Session>, f: impl FnOnce(&Rc<Session>)) {
     if let Some(s) = weak.upgrade() {
         f(&s);
     }
-}
-
-fn needs_crop(st: &OverlayState) -> bool {
-    st.doc.items.iter().any(|a| matches!(a.shape, Shape::Pixelate { .. }))
 }
 
 /// Copia la imagen al portapapeles. El proceso residente mantiene el contenido tras cerrar.
