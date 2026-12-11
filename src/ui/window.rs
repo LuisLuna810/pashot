@@ -7,6 +7,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
+use super::editor::{EditorCallbacks, EditorView};
 use super::history::{HistoryCallbacks, HistoryView};
 use crate::app::Services;
 use crate::config::{Config, Tab};
@@ -25,6 +26,9 @@ pub struct MainWindow {
     stack: adw::ViewStack,
     toasts: adw::ToastOverlay,
     pub history: RefCell<Option<Rc<HistoryView>>>,
+    pub editor: RefCell<Option<Rc<EditorView>>>,
+    /// Permite cerrar tras resolver el aviso de cambios sin guardar.
+    closing: std::cell::Cell<bool>,
     services: Rc<Services>,
     pending: RefCell<PendingDeletes>,
 }
@@ -56,7 +60,7 @@ impl MainWindow {
         });
         match open {
             Open::LastTab => {}
-            Open::Edit(_id) => win.stack.set_visible_child_name("editor"),
+            Open::Edit(id) => win.open_editor(id),
         }
         win.window.present();
     }
@@ -91,13 +95,15 @@ impl MainWindow {
             stack,
             toasts,
             history: RefCell::new(None),
+            editor: RefCell::new(None),
+            closing: std::cell::Cell::new(false),
             services: services.clone(),
             pending: RefCell::new(PendingDeletes::new()),
         });
 
         let (w1, w2, w3) = (Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win));
         let history = HistoryView::new(
-            services,
+            services.clone(),
             HistoryCallbacks {
                 open: Box::new(move |id| with(&w1, |w| w.open_editor(id))),
                 delete: Box::new(move |row| with(&w2, |w| w.delete(row))),
@@ -105,12 +111,24 @@ impl MainWindow {
             },
         );
         win.stack.add_titled_with_icon(&history.root, Some("history"), "Historial", "view-grid-symbolic");
-        let editor_placeholder = adw::StatusPage::builder()
-            .icon_name("document-edit-symbolic")
-            .title("Elige una captura del Historial")
-            .build();
-        win.stack.add_titled_with_icon(&editor_placeholder, Some("editor"), "Editor", "document-edit-symbolic");
+        let (w1, w2, w3, w4) = (Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win), Rc::downgrade(&win));
+        let editor = EditorView::new(
+            services,
+            EditorCallbacks {
+                delete: Box::new(move |row| {
+                    with(&w1, |w| {
+                        w.delete(row);
+                        w.stack.set_visible_child_name("history");
+                    })
+                }),
+                toast: Box::new(move |msg| with(&w2, |w| w.toast(msg))),
+                dirty_changed: Box::new(move |dirty| with(&w3, |w| w.set_editor_dirty(dirty))),
+                saved: Box::new(move || with(&w4, |w| w.refresh_history())),
+            },
+        );
+        win.stack.add_titled_with_icon(&editor.root, Some("editor"), "Editor", "document-edit-symbolic");
         *win.history.borrow_mut() = Some(history);
+        *win.editor.borrow_mut() = Some(editor);
 
         win.stack.set_visible_child_name(match cfg.last_tab {
             Tab::History => "history",
@@ -120,9 +138,20 @@ impl MainWindow {
         win.install_actions();
         let w = Rc::downgrade(&win);
         win.window.connect_close_request(move |_| {
-            if let Some(w) = w.upgrade() {
-                w.on_close();
+            let Some(w) = w.upgrade() else { return gtk4::glib::Propagation::Proceed };
+            let editor = w.editor.borrow().clone();
+            if let Some(ed) = editor.filter(|e| e.has_unsaved() && !w.closing.get()) {
+                w.stack.set_visible_child_name("editor");
+                let weak = Rc::downgrade(&w);
+                ed.confirm_discard(Box::new(move || {
+                    with(&weak, |w| {
+                        w.closing.set(true);
+                        w.window.close();
+                    })
+                }));
+                return gtk4::glib::Propagation::Stop;
             }
+            w.on_close();
             gtk4::glib::Propagation::Proceed
         });
         win
@@ -142,19 +171,39 @@ impl MainWindow {
         if let Some(h) = self.history.borrow().as_ref() {
             h.reload();
         }
+        if let Some(ed) = self.editor.borrow().as_ref() {
+            ed.rebuild_tray();
+        }
     }
 
     pub fn toast(&self, msg: &str) {
         self.toasts.add_toast(adw::Toast::new(msg));
     }
 
-    fn open_editor(&self, _id: i64) {
+    fn open_editor(&self, id: i64) {
         self.stack.set_visible_child_name("editor");
+        let editor = self.editor.borrow().clone();
+        if let Some(ed) = editor {
+            ed.open(id);
+        }
+    }
+
+    /// Marca la pestaña Editor con "•" si hay cambios sin guardar.
+    fn set_editor_dirty(&self, dirty: bool) {
+        if let Some(ed) = self.editor.borrow().as_ref() {
+            let page = self.stack.page(&ed.root);
+            page.set_title(Some(if dirty { "Editor •" } else { "Editor" }));
+            page.set_needs_attention(dirty);
+        }
     }
 
     /// Borrado con deshacer: oculta la captura y la borra de verdad al expirar el aviso.
     pub fn delete(self: &Rc<Self>, row: CaptureRow) {
         let id = row.id;
+        let editor = self.editor.borrow().clone();
+        if let Some(ed) = editor.filter(|e| e.current_id() == Some(id)) {
+            ed.clear();
+        }
         self.pending.borrow_mut().schedule(row);
         if let Some(h) = self.history.borrow().as_ref() {
             h.hidden.borrow_mut().insert(id);
@@ -170,6 +219,9 @@ impl MainWindow {
                     h.hidden.borrow_mut().remove(&id);
                 }
                 w.refresh_history();
+                if let Some(ed) = w.editor.borrow().as_ref() {
+                    ed.rebuild_tray();
+                }
             })
         });
         let w = Rc::downgrade(self);

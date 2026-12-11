@@ -2,7 +2,8 @@
 use gtk4::{cairo, pango};
 
 use super::state::{HANDLE_REACH, OverlayState};
-use crate::annotate::model::{Shape, text_box};
+use crate::annotate::model::{Document, Shape, text_box};
+use crate::annotate::tools::ToolState;
 use crate::annotate::render;
 
 /// Color de acento (#0D9488).
@@ -50,7 +51,7 @@ pub fn draw(cr: &cairo::Context, f: &Frame, width: f64, height: f64) {
     cr.clip();
     cr.scale(1.0 / f.k, 1.0 / f.k);
     render::paint(cr, f.image, &f.state.doc);
-    draw_text_caret(cr, f.state);
+    draw_text_caret(cr, &f.state.doc, &f.state.tools);
     let _ = cr.restore();
 
     // Borde y tiradores.
@@ -80,10 +81,10 @@ pub fn draw(cr: &cairo::Context, f: &Frame, width: f64, height: f64) {
     draw_size_label(cr, s, f.k, width);
 }
 
-/// Cursor de texto al final del texto que se está escribiendo.
-fn draw_text_caret(cr: &cairo::Context, state: &OverlayState) {
-    let Some(idx) = state.tools.editing_text else { return };
-    let Some(item) = state.doc.items.get(idx) else { return };
+/// Cursor de texto al final del texto que se está escribiendo (en coordenadas del documento).
+pub fn draw_text_caret(cr: &cairo::Context, doc: &Document, tools: &ToolState) {
+    let Some(idx) = tools.editing_text else { return };
+    let Some(item) = doc.items.get(idx) else { return };
     let Shape::Text { at, text } = &item.shape else { return };
     let size = item.style.font_size;
     let b = text_box(*at, text, size);
